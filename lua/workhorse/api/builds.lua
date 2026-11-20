@@ -50,6 +50,8 @@ local function map_run(b)
   return {
     id = b.id,
     build_number = b.buildNumber,
+    -- The project's id (the live log feed is addressed by it)
+    project_id = type(b.project) == "table" and type(b.project.id) == "string" and b.project.id or nil,
     definition_id = b.definition and b.definition.id,
     definition_name = b.definition and b.definition.name,
     definition_path = b.definition and type(b.definition.path) == "string" and b.definition.path or nil,

@@ -1,6 +1,7 @@
 local M = {}
 
 local builds_api = require("workhorse.api.builds")
+local live_logs = require("workhorse.api.live_logs")
 local render = require("workhorse.builds.render")
 local cache = require("workhorse.cache")
 local config = require("workhorse.config")
@@ -15,6 +16,9 @@ local loaders = {}
 
 -- Live watching (global): run tree and log views follow the latest step's log
 local live = false
+
+-- Live console lines of a log view (defined with the log view)
+local stop_live_feed, update_live_feed
 
 -- Register the URL goes to instead of the browser, while a gy (or <leader>gy) runs its gb action
 local yank_register = nil
@@ -554,6 +558,62 @@ local function refresh_run(bufnr, opts, callback)
   end, { silent = opts and opts.polling })
 end
 
+-- Console lines pushed while the step runs (builds.live_console), shown until its log is
+-- uploaded: the logs API serves a step's log only once it finished. ctx.live_count counts them.
+local function on_live_lines(bufnr, lines)
+  local state = views[bufnr]
+  if not state or not vim.api.nvim_buf_is_valid(bufnr) or #lines == 0 then
+    return
+  end
+  local ctx = state.ctx
+  -- The uploaded log is shown: it has these lines, or will once the step finishes
+  if ctx.loaded > 0 then
+    return
+  end
+  local first = (ctx.live_count or 0) == 0
+  local last = vim.api.nvim_buf_line_count(bufnr)
+  local following = {}
+  for _, win in ipairs(windows_of(bufnr)) do
+    -- The first lines replace "Waiting for log...": live watching goes to their tail
+    following[win] = (first and live) or vim.api.nvim_win_get_cursor(win)[1] >= last
+  end
+  local view = render.render_log(lines)
+  if first then
+    render.replace(bufnr, view, state.head_count, -1)
+  else
+    render.append(bufnr, view)
+  end
+  ctx.live_count = (ctx.live_count or 0) + #lines
+  local new_last = vim.api.nvim_buf_line_count(bufnr)
+  for win, follow in pairs(following) do
+    if follow then
+      vim.api.nvim_win_set_cursor(win, { new_last, 0 })
+    end
+  end
+end
+
+function stop_live_feed(state)
+  if state.unsubscribe_live then
+    state.unsubscribe_live()
+    state.unsubscribe_live = nil
+  end
+end
+
+-- Listen to the console lines of the step of log view `bufnr` while it runs
+function update_live_feed(bufnr)
+  local state = views[bufnr]
+  local ctx = state.ctx
+  local wanted = config.get().builds.live_console and not ctx.step_done
+    and not builds_api.is_completed(ctx.run.status)
+  if wanted and not state.unsubscribe_live then
+    state.unsubscribe_live = live_logs.subscribe(ctx.run, ctx.step.id, function(lines)
+      on_live_lines(bufnr, lines)
+    end)
+  elseif not wanted then
+    stop_live_feed(state)
+  end
+end
+
 -- Fetch only the lines past what is already shown, following the tail when the
 -- cursor sits on the last line. The header is redrawn with every batch.
 local function append_log(bufnr, opts, done)
@@ -581,10 +641,24 @@ local function append_log(bufnr, opts, done)
     render_header(bufnr)
     if #lines > 0 then
       if ctx.loaded == 0 then
-        render.replace(bufnr, render.render_log(lines), state.head_count, -1)
-        -- Live watching starts on the tail (and keeps following it); otherwise on the first log line
-        local target = live and vim.api.nvim_buf_line_count(bufnr) or state.head_count + 1
+        local streamed = (ctx.live_count or 0) > 0
+        local cursors = {}
         for _, win in ipairs(windows_of(bufnr)) do
+          cursors[win] = vim.api.nvim_win_get_cursor(win)[1]
+        end
+        -- The uploaded log replaces the lines streamed while the step ran (it holds them all)
+        render.replace(bufnr, render.render_log(lines), state.head_count, -1)
+        ctx.live_count = 0
+        local new_last = vim.api.nvim_buf_line_count(bufnr)
+        for win, cursor in pairs(cursors) do
+          local target
+          if streamed then
+            -- Readers of the streamed lines keep their place, or the tail they were following
+            target = following[win] and new_last or math.min(cursor, new_last)
+          else
+            -- Live watching starts on the tail (and keeps following it); otherwise on the first log line
+            target = live and new_last or state.head_count + 1
+          end
           vim.api.nvim_win_set_cursor(win, { target, 0 })
         end
       else
@@ -597,7 +671,7 @@ local function append_log(bufnr, opts, done)
           vim.api.nvim_win_set_cursor(win, { new_last, 0 })
         end
       end
-    elseif ctx.loaded == 0 then
+    elseif ctx.loaded == 0 and (ctx.live_count or 0) == 0 then
       render.replace(bufnr, render.render_log({ done and "(empty log)" or "Waiting for log..." }), state.head_count, -1)
     end
     set_polling(bufnr, keep_polling(bufnr, done))
@@ -622,6 +696,7 @@ loaders.log = function(bufnr, opts)
     if follow and was_running and succeeded(ctx.run) and windows_of(bufnr)[1] then
       finish(bufnr)
       set_polling(bufnr, false)
+      stop_live_feed(state)
       show_succeeded(bufnr)
       return
     end
@@ -660,6 +735,7 @@ loaders.log = function(bufnr, opts)
       if step.log then
         ctx.log_id = step.log.id
       end
+      update_live_feed(bufnr)
       append_log(bufnr, opts, ctx.step_done)
     end, { silent = opts and opts.polling })
   end)
@@ -997,6 +1073,7 @@ local function setup_buffer(bufnr)
       local state = views[bufnr]
       if state then
         stop_timer(state)
+        stop_live_feed(state)
         buffers_by_key[state.key] = nil
         views[bufnr] = nil
       end

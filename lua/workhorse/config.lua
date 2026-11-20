@@ -127,6 +127,9 @@ local defaults = {
     live_interval = 5000, -- refresh interval (ms) while live watching (follows the latest step's log)
     live_on_running = true, -- enable live watching when opening a running build (or a run just queued)
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
+    -- Show the lines of a running step's log as they are written (pushed like on the web), not
+    -- only once the step finishes
+    live_console = true,
     max_concurrent = 4, -- parallel timeline requests when filling stage icons
     -- "Run new build" form: "float" (centered popup) or "full" (in place of the current buffer)
     run_form = {

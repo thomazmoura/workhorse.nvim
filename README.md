@@ -211,6 +211,7 @@ require("workhorse").setup({
     live_interval = 5000,    -- refresh interval (ms) while live watching
     live_on_running = true,  -- enable live watching when opening a running build
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
+    live_console = true,     -- stream the lines of a running step as they are written
     max_concurrent = 4,      -- parallel requests when filling the per-stage icons
     run_form = {             -- "Run new build" form
       layout = "float",      -- "float" (centered popup) or "full" (in place of the current buffer)
@@ -649,6 +650,16 @@ Opening a running build from the runs list (or the run you just queued) enables 
 and jumps to the latest log, even if you turned it off earlier. Going back up from a log does
 not, so turning it off to browse a run's steps sticks until you open a running build again.
 Set `builds.live_on_running = false` to keep it off until you toggle it.
+
+#### Lines of a running step
+
+Azure DevOps serves a step's log only once the step finishes. While it runs, the log view of
+the step subscribes to the push feed the web UI uses (the `builddetailhub` SignalR hub, over
+long polling): its lines appear as they are written, following the tail when the cursor is on
+the last line (or right away while live watching). Lines written before the view opened are
+not replayed; once the step finishes, its uploaded log replaces the streamed lines, keeping
+the cursor's place. If the feed cannot be reached, a warning says so once and the logs show as
+each step finishes. Set `builds.live_console = false` to turn the feed off.
 
 | Key | Action |
 |-----|--------|

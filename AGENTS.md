@@ -75,6 +75,10 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 - Main pipeline of a repository: `repos.lua` `main` (`{ [repository id] = definition id }`, kept like `hidden`; `main_of`, `set_main`), starred and listed first in `telescope/builds.lua` (`<M-CR>` toggles it, the `<leader>wb` picker preselects it)
 - API: `api/builds.lua` `get_definition_full`, `update_definition` (GET then PUT; `changes` may be a function changing the JSON)
 
+**Live log lines** (`lua/workhorse/api/live_logs.lua`)
+- The logs API serves a step's log only once it finished; a running step's lines come from the web UI's SignalR feed (classic ASP.NET SignalR, hub `builddetailhub` at `/_signalr/{project id}/signalr`, long polling through `client.request`: negotiate, connect, start, `WatchBuild(projectId, buildId)`, then `poll` with `messageId` and `groupsToken`), `logConsoleLines` events matched by `stepRecordId`
+- One connection per run shared by its log views (`subscribe(run, step_id, on_lines)` returns the unsubscribe); the log view (`builds/init.lua` `update_live_feed`) subscribes while its step runs, appends the lines (`ctx.live_count`) until the uploaded log replaces them; `builds.live_console`
+
 **Work item details** (`lua/workhorse/buffer/details.lua`, `<CR>` on a work item)
 - A popup (float); one hidden buffer per work item keeps its edits after the popup closes, `<leader><leader>`/`<C-CR>` send the pending changes of all of them in one confirmation (`<CR>` sends and closes the popup), and refreshing a query with pending details asks first (`details.pending` / `details.discard`)
 - Column, Tags, Description, Attachments, Discussion Comment and Discussion History sections in one editable buffer
