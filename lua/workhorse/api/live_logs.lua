@@ -299,7 +299,9 @@ function M.show_trace()
   local lines = { "Workhorse live log feed (newest last)", "" }
   if #trace == 0 then
     table.insert(lines, "Nothing yet: no log view of a running step has subscribed since Neovim started")
-    table.insert(lines, "(builds.live_console = " .. tostring(config.get().builds.live_console) .. ")")
+    -- Lazy: workhorse.builds requires this module
+    table.insert(lines, "(live watching mode: " .. require("workhorse.builds").live_mode()
+      .. "; only \"streaming\" subscribes)")
   end
   for _, line in ipairs(trace) do
     table.insert(lines, (line:gsub("\n", " ")))

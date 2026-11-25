@@ -357,9 +357,14 @@ function M.permit_build()
   require("workhorse.builds").permit()
 end
 
--- Toggle live watching of build logs (follows the latest step's log)
-function M.toggle_build_live()
-  require("workhorse.builds").toggle_live()
+-- Live watching of build logs (follows the latest step's log): set `mode` ("off", "completed",
+-- "streaming"), or pick one without it
+function M.build_live(mode)
+  if mode then
+    require("workhorse.builds").set_live_mode(mode)
+  else
+    require("workhorse.builds").pick_live_mode()
+  end
 end
 
 -- Refresh current buffer from server: what <leader>R does in it (<leader>wr in any buffer)

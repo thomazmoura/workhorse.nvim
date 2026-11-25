@@ -77,7 +77,7 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 
 **Live log lines** (`lua/workhorse/api/live_logs.lua`)
 - The logs API serves a step's log only once it finished; a running step's lines come from the web UI's SignalR feed (classic ASP.NET SignalR, hub `builddetailhub` at `/_signalr/{project id}/signalr`, long polling through `client.request`: negotiate, connect, start, `WatchBuild(projectId, buildId)`, then `poll` with `messageId` and `groupsToken`), `logConsoleLines` events matched by `stepRecordId`
-- One connection per run shared by its log views (`subscribe(run, step_id, on_lines)` returns the unsubscribe); the log view (`builds/init.lua` `update_live_feed`) subscribes while its step runs, appends the lines (`ctx.live_count`) until the uploaded log replaces them; `builds.live_console`
+- One connection per run shared by its log views (`subscribe(run, step_id, on_lines)` returns the unsubscribe); the log view (`builds/init.lua` `update_live_feed`) subscribes while its step runs, appends the lines (`ctx.live_count`) until the uploaded log replaces them; only in the `"streaming"` live watching mode
 - `:Workhorse live trace` (`show_trace`): the feed's in-memory trace (requests, replies, hub messages, dropped lines with the step they were for)
 
 **Work item details** (`lua/workhorse/buffer/details.lua`, `<CR>` on a work item)
@@ -122,6 +122,7 @@ repository and identity caches are locksmith caches of the `workhorse` namespace
 - `:Workhorse query [id]` - Open saved query
 - `:Workhorse apply` - Apply pending changes
 - `:Workhorse state` - Change state of item under cursor
+- `:Workhorse live [off|completed|streaming]` - Live watching mode of the build views (picked without a mode; also `<leader>wu`, `<CR>` on the header line; `builds.live_on_running`: the mode a running build opens in)
 - `:Workhorse live trace` - Show what the live log feed did
 - `:Workhorse refresh` - Refresh from server (also `<leader>wr`, global: what `<leader>R` does in the current Workhorse buffer)
 - `:Workhorse resume` - Reopen last query

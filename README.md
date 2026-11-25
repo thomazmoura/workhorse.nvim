@@ -209,9 +209,10 @@ require("workhorse").setup({
     top = 30,                -- number of runs listed per pipeline
     refresh_interval = 5000, -- auto-refresh interval (ms) while a run is in progress
     live_interval = 5000,    -- refresh interval (ms) while live watching
-    live_on_running = true,  -- enable live watching when opening a running build
+    -- live watching mode a running build opens in: "streaming", "completed" or "off"
+    -- (true / false stand for "streaming" / "off"; see "Live watching")
+    live_on_running = "streaming",
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
-    live_console = true,     -- stream the lines of a running step as they are written
     max_concurrent = 4,      -- parallel requests when filling the per-stage icons
     run_form = {             -- "Run new build" form
       layout = "float",      -- "float" (centered popup) or "full" (in place of the current buffer)
@@ -287,7 +288,7 @@ In this mode:
 | `:Workhorse state` | Change state of work item under cursor |
 | `:Workhorse builds` | Open Telescope picker to select a pipeline and browse its runs |
 | `:Workhorse builds <id>` | Browse the runs of a pipeline (build definition) by ID |
-| `:Workhorse live` | Toggle live watching of build logs (see "Pipeline Builds") |
+| `:Workhorse live [mode]` | Live watching of build logs: `off`, `completed` or `streaming`; without a mode, pick one (see "Pipeline Builds") |
 | `:Workhorse live trace` | Show what the live log feed did (requests, hub messages, the steps they were for) |
 | `:Workhorse resume-build` | Reopen the runs of the last opened pipeline (alias: `:Workhorse builds resume`) |
 | `:Workhorse builds new [id]` | Run a new build of a pipeline (default: the pipeline of the current build buffer) |
@@ -634,34 +635,45 @@ while the buffer is hidden and stops when the run (or step) completes.
 
 ### Live watching
 
-Live watching follows a running build from its run tree or log view: every
-`builds.live_interval` ms (5s by default) Workhorse opens the log of the latest step that has
-one, so when a step finishes the next refresh shows the step that started after it. Once a step
+Live watching follows a running build from its run tree or log view. It has three modes:
+
+| Mode | What it follows |
+|------|-----------------|
+| `streaming` | The running step: its lines arrive as they are written (see "Lines of a running step") |
+| `completed` | The latest step that has an uploaded log: a step shows up once it finishes, with no push feed |
+| `off` | Nothing: the views only refresh |
+
+When it is on, every `builds.live_interval` ms (5s by default) Workhorse opens the log of the
+latest step it can follow, so when a step starts (`streaming`) or finishes (`completed`) the next
+refresh shows it. Once a step
 fails, it switches to the first step that failed and stays on its log, instead of following the
 cleanup steps that run after it. When the run succeeds it goes back to the run tree, with the
 cursor on the step it was following, since the step worth reading differs from pipeline to
 pipeline; otherwise it stays on the failed step's log (or the last one) and stops refreshing. Logs opened while live
 watching start with the cursor on the last line, so they keep following the tail. The run tree and log
-headers show `Live watching enabled` / `Live watching disabled`; `<CR>` on that line toggles
-it, as do `<leader>wu` (in build buffers) and `:Workhorse live`. The setting is global, so it
-carries over to every build buffer. While it is enabled the views jump to the latest log on
+headers show `Live watching: streaming`, `Live watching: completed steps` or `Live watching disabled`.
+`<CR>` on that line opens a picker of the modes, as do `<leader>wu` (in build buffers) and
+`:Workhorse live`. `:Workhorse live <mode>` sets a mode directly. The mode is global, so it
+carries over to every build buffer. While live watching is on, the views jump to the latest log on
 each refresh, so turn it off to browse other steps.
 
-Opening a running build from the runs list (or the run you just queued) enables live watching
-and jumps to the latest log, even if you turned it off earlier. Going back up from a log does
-not, so turning it off to browse a run's steps sticks until you open a running build again.
-Set `builds.live_on_running = false` to keep it off until you toggle it.
+Opening a running build from the runs list (or the run you just queued) switches live watching
+to the `builds.live_on_running` mode (`"streaming"` by default) and jumps to the latest log, even
+if you turned it off earlier. Going back up from a log does not, so turning it off to browse a
+run's steps sticks until you open a running build again. Set `builds.live_on_running = "off"`
+(or `false`) to keep it off until you pick a mode.
 
 #### Lines of a running step
 
 Azure DevOps serves a step's log only once the step finishes (until then the step has no log
-in the timeline). A running step still opens (`<CR>` in the run tree, the step search) and live
-watching follows it; its log view subscribes to the push feed the web UI uses (the `builddetailhub` SignalR hub, over
+in the timeline). In the `streaming` mode a running step still opens (`<CR>` in the run tree,
+the step search) and live watching follows it; its log view subscribes to the push feed the web UI uses (the `builddetailhub` SignalR hub, over
 long polling): its lines appear as they are written, following the tail when the cursor is on
 the last line (or right away while live watching). Lines written before the view opened are
 not replayed; once the step finishes, its uploaded log replaces the streamed lines, keeping
 the cursor's place. If the feed cannot be reached, a warning says so once and the logs show as
-each step finishes. Set `builds.live_console = false` to turn the feed off. When lines do not
+each step finishes. The other modes never connect to the feed: pick `completed` to follow only
+the uploaded logs. When lines do not
 show up, `:Workhorse live trace` lists what the feed did: the requests and their replies, the hub
 messages received and the steps they were for (connection tokens left out).
 
@@ -670,7 +682,7 @@ messages received and the steps they were for (connection tokens left out).
 | `<CR>` or `<Space>` | Open the run / step log under the cursor, toggle a stage or job; on a header line, jump back to that level |
 | `-`, `<BS>` or `<Esc>` | Go back to the previous level |
 | `<leader>R` | Refresh |
-| `<leader>wu` | Toggle live watching |
+| `<leader>wu` | Pick the live watching mode (off, completed, streaming) |
 | `<leader>wn` | Run a new build of the pipeline (see "Running a new build"); on a run of the runs list, pre-filled with the values of that run (see "Running a build again") |
 | `<leader>wx` | Cancel the running build (the run under the cursor on the runs list), after confirming |
 | `<leader>wf` | Rerun the failed jobs of a failed run (see "Running a build again") |
@@ -929,7 +941,7 @@ through the completion menu or to the next value.
 
 ### Running a build again
 
-Once a run completes, its run tree and log headers replace the `Live watching enabled/disabled`
+Once a run completes, its run tree and log headers replace the `Live watching`
 line with a `Run new` line. `<CR>` on it (or, on the runs list, `<leader>wn` on a run) opens the "Run new build" form pre-filled with that run's branch, runtime parameters and
 queue-time variables. The parameters are read from the YAML file on that branch.
 

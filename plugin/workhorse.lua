@@ -56,7 +56,7 @@ vim.api.nvim_create_user_command("Workhorse", function(opts)
   elseif cmd == "live" and args[2] == "trace" then
     require("workhorse.api.live_logs").show_trace()
   elseif cmd == "live" then
-    require("workhorse").toggle_build_live()
+    require("workhorse").build_live(args[2])
   elseif cmd == "refresh" then
     require("workhorse").refresh()
   elseif cmd == "state" then
@@ -93,7 +93,7 @@ Workhorse commands:
   :Workhorse repos here  - Screen of the repository of the working directory (default branch, security, policies)
   :Workhorse identities refresh - Update the identity cache (users and groups)
   :Workhorse libraries   - Libraries (variable groups): variables, pipelines allowed and security
-  :Workhorse live        - Toggle live watching of build logs
+  :Workhorse live [mode] - Live watching of build logs: off, completed or streaming (picked without a mode)
   :Workhorse apply       - Apply changes to Azure DevOps
   :Workhorse refresh     - Refresh current buffer
   :Workhorse state       - Change state of item under cursor
@@ -119,7 +119,7 @@ end, {
     if #parts == 3 and parts[2] == "live" then
       return vim.tbl_filter(function(item)
         return item:find(arg_lead, 1, true) == 1
-      end, { "trace" })
+      end, { "completed", "off", "streaming", "trace" })
     end
     if #parts == 3 and (parts[2] == "PRs" or parts[2] == "prs") then
       return vim.tbl_filter(function(item)

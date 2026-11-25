@@ -14,8 +14,25 @@ local buffers_by_key = {}
 
 local loaders = {}
 
--- Live watching (global): run tree and log views follow the latest step's log
-local live = false
+-- Live watching mode (global): "off"; "completed", the run tree and log views follow the latest
+-- step with an uploaded log; "streaming", they also follow (and open) the running step, its lines
+-- pushed by the live feed (api/live_logs.lua)
+local MODES = { "off", "completed", "streaming" }
+local MODE_LABELS = { off = "off", completed = "completed steps", streaming = "streaming" }
+local live_mode = "off"
+
+local function live()
+  return live_mode ~= "off"
+end
+
+local function streaming()
+  return live_mode == "streaming"
+end
+
+-- A step whose log view opens in the current mode (a running one only while streaming)
+local function openable(step)
+  return builds_api.has_log_view(step, streaming())
+end
 
 -- Live console lines of a log view (defined with the log view)
 local stop_live_feed, update_live_feed
@@ -229,7 +246,7 @@ local function set_polling(bufnr, running)
     return
   end
   local opts = config.get().builds
-  local interval = (live and state.kind ~= "runs") and opts.live_interval or opts.refresh_interval
+  local interval = (live() and state.kind ~= "runs") and opts.live_interval or opts.refresh_interval
   state.timer = (vim.uv or vim.loop).new_timer()
   state.timer:start(interval, interval, vim.schedule_wrap(function()
     -- Skip ticks while hidden or mid-request; the timer resumes when visible again
@@ -276,7 +293,7 @@ local function step_to_follow(records)
     for _, job in ipairs(builds_api.jobs_of_stage(records, stage)) do
       for _, step in ipairs(builds_api.steps_of_job(records, job)) do
         -- ISO timestamps compare as strings; on ties the later step in order wins
-        if builds_api.has_log_view(step) and (not latest or (step.startTime or "") >= (latest.startTime or "")) then
+        if openable(step) and (not latest or (step.startTime or "") >= (latest.startTime or "")) then
           latest, latest_job = step, job
         end
         -- The earliest failure wins; on ties the earlier step in order wins
@@ -482,7 +499,7 @@ end
 -- Re-render the run tree from the timeline already in ctx (no request)
 local function render_tree(bufnr)
   local ctx = views[bufnr].ctx
-  apply_view(bufnr, render.render_stages(ctx.run, ctx.records, view_width(bufnr), ctx.expanded, live))
+  apply_view(bufnr, render.render_stages(ctx.run, ctx.records, view_width(bufnr), ctx.expanded, live_mode))
   load_commit_titles(bufnr, { ctx.run })
 end
 
@@ -503,7 +520,7 @@ loaders.stages = function(bufnr, opts)
     -- that succeeded stays on its tree
     local follow_now = state.ctx.follow_once
     state.ctx.follow_once = nil
-    if live and ((opts and opts.polling) or follow_now) and not succeeded(run) and follow_latest(bufnr, records) then
+    if live() and ((opts and opts.polling) or follow_now) and not succeeded(run) and follow_latest(bufnr, records) then
       return
     end
     reveal(state.ctx, records, state.focus_key)
@@ -528,7 +545,7 @@ local function render_header(bufnr)
   local ctx = state.ctx
   local width = view_width(bufnr)
   local stage = ctx.stage or ctx.job
-  local header = render.render_log_header(ctx.run, stage, ctx.job, ctx.step, width, live, ctx.awaiting_permission)
+  local header = render.render_log_header(ctx.run, stage, ctx.job, ctx.step, width, live_mode, ctx.awaiting_permission)
   render.replace(bufnr, header, 0, state.head_count)
   state.head_count = #header.lines
   state.items = header.items
@@ -558,7 +575,7 @@ local function refresh_run(bufnr, opts, callback)
   end, { silent = opts and opts.polling })
 end
 
--- Console lines pushed while the step runs (builds.live_console), shown until its log is
+-- Console lines pushed while the step runs (the "streaming" live watching mode), shown until its log is
 -- uploaded: the logs API serves a step's log only once it finished. ctx.live_count counts them.
 local function on_live_lines(bufnr, lines)
   local state = views[bufnr]
@@ -575,7 +592,7 @@ local function on_live_lines(bufnr, lines)
   local following = {}
   for _, win in ipairs(windows_of(bufnr)) do
     -- The first lines replace "Waiting for log...": live watching goes to their tail
-    following[win] = (first and live) or vim.api.nvim_win_get_cursor(win)[1] >= last
+    following[win] = (first and live()) or vim.api.nvim_win_get_cursor(win)[1] >= last
   end
   local view = render.render_log(lines)
   if first then
@@ -603,7 +620,7 @@ end
 function update_live_feed(bufnr)
   local state = views[bufnr]
   local ctx = state.ctx
-  local wanted = config.get().builds.live_console and not ctx.step_done
+  local wanted = streaming() and not ctx.step_done
     and not builds_api.is_completed(ctx.run.status)
   if wanted and not state.unsubscribe_live then
     state.unsubscribe_live = live_logs.subscribe(ctx.run, ctx.step.id, function(lines)
@@ -669,7 +686,7 @@ local function append_log(bufnr, opts, done)
             target = following[win] and new_last or math.min(cursor, new_last)
           else
             -- Live watching starts on the tail (and keeps following it); otherwise on the first log line
-            target = live and new_last or state.head_count + 1
+            target = live() and new_last or state.head_count + 1
           end
           vim.api.nvim_win_set_cursor(win, { target, 0 })
         end
@@ -702,7 +719,7 @@ loaders.log = function(bufnr, opts)
       return
     end
     -- Live ticks always check the timeline, to catch the next step starting
-    local follow = live and opts and opts.polling
+    local follow = live() and opts and opts.polling
     -- The run succeeded while it was followed: on to its run tree (reopening the log still
     -- fetches its tail)
     if follow and was_running and succeeded(ctx.run) and windows_of(bufnr)[1] then
@@ -903,7 +920,7 @@ local function select_item(bufnr)
   if item.kind == "nav" then
     -- Header line: jump back to the buffer of that level (no-op on the current one)
     if item.target == "live" then
-      M.toggle_live()
+      M.pick_live_mode()
     elseif item.target == "cancel" then
       M.cancel(bufnr)
     elseif item.target == "permit" then
@@ -933,7 +950,7 @@ local function select_item(bufnr)
   elseif item.kind == "stage" or item.kind == "job" then
     toggle(bufnr, item)
   elseif item.kind == "step" then
-    if not builds_api.has_log_view(item.record) then
+    if not openable(item.record) then
       vim.notify("Workhorse: No log for this step yet", vim.log.levels.INFO)
       return
     end
@@ -1025,7 +1042,7 @@ local function set_keymaps(bufnr)
   vim.keymap.set("n", "<leader>R", function()
     M.refresh(bufnr)
   end, opts)
-  vim.keymap.set("n", "<leader>wu", M.toggle_live, opts)
+  vim.keymap.set("n", "<leader>wu", M.pick_live_mode, opts)
   vim.keymap.set("n", "<leader>wx", function()
     M.cancel(bufnr)
   end, opts)
@@ -1201,14 +1218,25 @@ function M.open_runs(definition_id, definition_name, focus_run_id)
   }, focus_run_id)
 end
 
+-- Mode a running build opens in (builds.live_on_running): a mode name, or true ("streaming";
+-- "completed" with the legacy builds.live_console = false) / false ("off")
+local function opening_mode()
+  local opts = config.get().builds
+  local value = opts.live_on_running
+  if value == true then
+    return opts.live_console == false and "completed" or "streaming"
+  end
+  return MODE_LABELS[value] and value or "off"
+end
+
 -- opts.watch: enable live watching when the run is still going (builds.live_on_running).
 -- Set when a run is opened from the runs list or right after queuing it, never when
 -- navigating back up from a log, so turning live watching off there sticks.
 function M.open_run(run, focus_id, opts)
-  local watch = opts and opts.watch and config.get().builds.live_on_running
-    and not builds_api.is_completed(run.status)
+  local mode = opts and opts.watch and not builds_api.is_completed(run.status) and opening_mode() or "off"
+  local watch = mode ~= "off"
   if watch then
-    live = true
+    live_mode = mode
     local existing = buffers_by_key["stages:" .. run.id]
     if existing and views[existing] then
       views[existing].ctx.follow_once = true
@@ -1251,11 +1279,21 @@ function M.refresh(bufnr)
   return true
 end
 
--- Toggle live watching: visible run tree and log views jump to the latest step's
+--- The live watching mode: "off", "completed" or "streaming"
+function M.live_mode()
+  return live_mode
+end
+
+-- Set the live watching mode: when on, visible run tree and log views jump to the latest step's
 -- log, and every tick (builds.live_interval) follows it as steps start and finish
-function M.toggle_live()
-  live = not live
-  vim.notify("Workhorse: Live watching " .. (live and "enabled" or "disabled"), vim.log.levels.INFO)
+function M.set_live_mode(mode)
+  if not MODE_LABELS[mode] then
+    vim.notify("Workhorse: Unknown live watching mode: " .. tostring(mode) .. " (off, completed, streaming)",
+      vim.log.levels.ERROR)
+    return
+  end
+  live_mode = mode
+  vim.notify("Workhorse: Live watching " .. (live() and MODE_LABELS[mode] or "disabled"), vim.log.levels.INFO)
   -- Snapshot first: following a log opens new views, and cached timelines answer synchronously
   local visible = {}
   for bufnr, state in pairs(views) do
@@ -1272,6 +1310,22 @@ function M.toggle_live()
       loaders[state.kind](bufnr, { polling = true })
     end
   end
+end
+
+local MODE_HINTS = {
+  off = "no live watching",
+  completed = "follow the latest step with an uploaded log",
+  streaming = "follow the running step, its lines pushed as they are written",
+}
+
+-- Pick the live watching mode (<leader>wu, <CR> on the header line, :Workhorse live)
+function M.pick_live_mode()
+  require("workhorse.ui.picker").select(MODES, {
+    prompt = "Live watching",
+    format_item = function(mode)
+      return (mode == live_mode and "● " or "  ") .. mode .. " — " .. MODE_HINTS[mode]
+    end,
+  }, M.set_live_mode)
 end
 
 -- Open the "Run new build" form of a pipeline; without an id, of the pipeline
@@ -1488,7 +1542,7 @@ function M.pick_step(bufnr)
         return builds_api.status_icon(entry.step.state, entry.step.result) .. " " .. table.concat(path, " › ")
       end,
     }, function(entry)
-      if builds_api.has_log_view(entry.step) then
+      if openable(entry.step) then
         M.open_log(run, entry.job, entry.step)
       else
         M.open_run(run, entry.step.id)

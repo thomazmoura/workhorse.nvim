@@ -125,11 +125,11 @@ local defaults = {
     top = 30, -- number of runs listed per pipeline
     refresh_interval = 5000, -- auto-refresh interval (ms) while a run is in progress
     live_interval = 5000, -- refresh interval (ms) while live watching (follows the latest step's log)
-    live_on_running = true, -- enable live watching when opening a running build (or a run just queued)
+    -- Live watching mode a running build opens in (or a run just queued): "streaming" (follows the
+    -- running step, its lines pushed as they are written, like on the web), "completed" (follows the
+    -- latest step with an uploaded log) or "off". true / false stand for "streaming" / "off"
+    live_on_running = "streaming",
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
-    -- Show the lines of a running step's log as they are written (pushed like on the web), not
-    -- only once the step finishes
-    live_console = true,
     max_concurrent = 4, -- parallel timeline requests when filling stage icons
     -- "Run new build" form: "float" (centered popup) or "full" (in place of the current buffer)
     run_form = {

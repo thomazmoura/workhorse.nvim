@@ -218,8 +218,10 @@ local function add_header(view, definition_name, run, path, width, live, rerun, 
       add_line(view, { { "" } }, { kind = "nav", target = "permit" },
         { { " Waiting for permission: Permit access", "WorkhorseBuildRetry" } })
     end
-    -- Live watching status of a running run, right-aligned on its own line; <CR> anywhere on it toggles it
-    local status = live and { " Live watching enabled", "WorkhorseBuildLive" }
+    -- Live watching mode of a running run (`live`: "off", "completed" or "streaming"), right-aligned
+    -- on its own line; <CR> anywhere on it picks another
+    local status = live == "streaming" and { " Live watching: streaming", "WorkhorseBuildLive" }
+      or live == "completed" and { " Live watching: completed steps", "WorkhorseBuildLive" }
       or { " Live watching disabled", "WorkhorseBuildMeta" }
     add_line(view, { { "" } }, { kind = "nav", target = "live" }, { status })
     -- A running run offers cancelling it; <CR> on the line asks for confirmation
@@ -301,6 +303,7 @@ end
 -- Run tree: stages > jobs > steps. `expanded` is a set of record ids whose
 -- children are shown; everything starts collapsed to the stage level.
 function M.render_stages(run, records, width, expanded, live)
+  local streaming = live == "streaming"
   local view = new_view()
   local waiting = {}
   for _, w in ipairs(builds_api.awaiting_permission(records)) do
@@ -337,7 +340,7 @@ function M.render_stages(run, records, width, expanded, live)
           { kind = "job", record = job, has_children = #steps > 0 }, duration_virt(job))
         if job_open then
           for _, step in ipairs(steps) do
-            local name_hl = not builds_api.has_log_view(step) and "WorkhorseBuildPending" or nil
+            local name_hl = not builds_api.has_log_view(step, streaming) and "WorkhorseBuildPending" or nil
             add_line(view, tree_segments(step, 4, 0, false, name_hl), { kind = "step", record = step, job = job },
               duration_virt(step))
           end
