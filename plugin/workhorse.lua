@@ -53,6 +53,8 @@ vim.api.nvim_create_user_command("Workhorse", function(opts)
     require("workhorse").list_libraries()
   elseif cmd == "PRs" or cmd == "prs" then
     require("workhorse").pick_prs()
+  elseif cmd == "live" and args[2] == "trace" then
+    require("workhorse.api.live_logs").show_trace()
   elseif cmd == "live" then
     require("workhorse").toggle_build_live()
   elseif cmd == "refresh" then
@@ -113,6 +115,11 @@ end, {
       return vim.tbl_filter(function(item)
         return item:find(arg_lead, 1, true) == 1
       end, { "cancel", "here", "new", "permit", "resume" })
+    end
+    if #parts == 3 and parts[2] == "live" then
+      return vim.tbl_filter(function(item)
+        return item:find(arg_lead, 1, true) == 1
+      end, { "trace" })
     end
     if #parts == 3 and (parts[2] == "PRs" or parts[2] == "prs") then
       return vim.tbl_filter(function(item)

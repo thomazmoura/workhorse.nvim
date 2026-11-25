@@ -276,7 +276,7 @@ local function step_to_follow(records)
     for _, job in ipairs(builds_api.jobs_of_stage(records, stage)) do
       for _, step in ipairs(builds_api.steps_of_job(records, job)) do
         -- ISO timestamps compare as strings; on ties the later step in order wins
-        if step.log and (not latest or (step.startTime or "") >= (latest.startTime or "")) then
+        if builds_api.has_log_view(step) and (not latest or (step.startTime or "") >= (latest.startTime or "")) then
           latest, latest_job = step, job
         end
         -- The earliest failure wins; on ties the earlier step in order wins
@@ -619,6 +619,18 @@ end
 local function append_log(bufnr, opts, done)
   local state = views[bufnr]
   local ctx = state.ctx
+  -- A running step has no log yet (its lines stream from the live feed): only the header changes
+  if not ctx.log_id then
+    if not finish(bufnr) then
+      return
+    end
+    render_header(bufnr)
+    if (ctx.live_count or 0) == 0 then
+      render.replace(bufnr, render.render_log({ done and "(empty log)" or "Waiting for log..." }), state.head_count, -1)
+    end
+    set_polling(bufnr, keep_polling(bufnr, done))
+    return
+  end
   builds_api.get_log(ctx.run.id, ctx.log_id, function(lines, err)
     if not finish(bufnr) then
       return
@@ -921,7 +933,7 @@ local function select_item(bufnr)
   elseif item.kind == "stage" or item.kind == "job" then
     toggle(bufnr, item)
   elseif item.kind == "step" then
-    if not item.record.log then
+    if not builds_api.has_log_view(item.record) then
       vim.notify("Workhorse: No log for this step yet", vim.log.levels.INFO)
       return
     end
@@ -1208,7 +1220,7 @@ end
 
 function M.open_log(run, job, step)
   return open_view("log:" .. run.id .. ":" .. step.id, "build|" .. run.id .. "|log|" .. step.name:gsub("[%s/\\|]+", "_"),
-    "log", { run = run, job = job, step = step, log_id = step.log.id, loaded = 0 })
+    "log", { run = run, job = job, step = step, log_id = step.log and step.log.id, loaded = 0 })
 end
 
 -- Reopen the runs of the last opened pipeline, skipping the picker
@@ -1476,7 +1488,7 @@ function M.pick_step(bufnr)
         return builds_api.status_icon(entry.step.state, entry.step.result) .. " " .. table.concat(path, " › ")
       end,
     }, function(entry)
-      if entry.step.log then
+      if builds_api.has_log_view(entry.step) then
         M.open_log(run, entry.job, entry.step)
       else
         M.open_run(run, entry.step.id)

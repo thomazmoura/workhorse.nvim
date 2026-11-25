@@ -288,6 +288,7 @@ In this mode:
 | `:Workhorse builds` | Open Telescope picker to select a pipeline and browse its runs |
 | `:Workhorse builds <id>` | Browse the runs of a pipeline (build definition) by ID |
 | `:Workhorse live` | Toggle live watching of build logs (see "Pipeline Builds") |
+| `:Workhorse live trace` | Show what the live log feed did (requests, hub messages, the steps they were for) |
 | `:Workhorse resume-build` | Reopen the runs of the last opened pipeline (alias: `:Workhorse builds resume`) |
 | `:Workhorse builds new [id]` | Run a new build of a pipeline (default: the pipeline of the current build buffer) |
 | `:Workhorse builds cancel` | Cancel the running build of the current build buffer |
@@ -653,13 +654,16 @@ Set `builds.live_on_running = false` to keep it off until you toggle it.
 
 #### Lines of a running step
 
-Azure DevOps serves a step's log only once the step finishes. While it runs, the log view of
-the step subscribes to the push feed the web UI uses (the `builddetailhub` SignalR hub, over
+Azure DevOps serves a step's log only once the step finishes (until then the step has no log
+in the timeline). A running step still opens (`<CR>` in the run tree, the step search) and live
+watching follows it; its log view subscribes to the push feed the web UI uses (the `builddetailhub` SignalR hub, over
 long polling): its lines appear as they are written, following the tail when the cursor is on
 the last line (or right away while live watching). Lines written before the view opened are
 not replayed; once the step finishes, its uploaded log replaces the streamed lines, keeping
 the cursor's place. If the feed cannot be reached, a warning says so once and the logs show as
-each step finishes. Set `builds.live_console = false` to turn the feed off.
+each step finishes. Set `builds.live_console = false` to turn the feed off. When lines do not
+show up, `:Workhorse live trace` lists what the feed did: the requests and their replies, the hub
+messages received and the steps they were for (connection tokens left out).
 
 | Key | Action |
 |-----|--------|

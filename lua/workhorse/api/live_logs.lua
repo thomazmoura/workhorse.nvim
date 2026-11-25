@@ -33,6 +33,25 @@ local function lower(value)
   return type(value) == "string" and value:lower() or nil
 end
 
+-- What the feed did, newest last (`:Workhorse live trace`): requests, responses, the hub
+-- messages received and the steps they were for. Connection tokens are left out.
+local trace = {}
+local TRACE_MAX = 300
+
+local function note(conn, text)
+  table.insert(trace, os.date("%H:%M:%S") .. " run " .. conn.run_id .. ": " .. text)
+  if #trace > TRACE_MAX then
+    table.remove(trace, 1)
+  end
+end
+
+-- A value as short JSON, for the trace
+local function sample(value)
+  local ok, text = pcall(vim.json.encode, value)
+  text = ok and text or vim.inspect(value)
+  return #text > 300 and (text:sub(1, 300) .. "…") or text
+end
+
 local function request(conn, action, params, on_success, on_error, opts)
   local query = { "transport=longPolling", "clientProtocol=" .. PROTOCOL, "connectionData=" .. CONNECTION_DATA }
   if conn.token then
@@ -42,14 +61,44 @@ local function request(conn, action, params, on_success, on_error, opts)
     table.insert(query, name .. "=" .. url_encode(tostring(value)))
   end
   opts = opts or {}
+  note(conn, "→ " .. (opts.method or "GET") .. " " .. action
+    .. (params and params.messageId and (" messageId=" .. params.messageId) or "")
+    .. (params and params.groupsToken and " (groups token)" or ""))
   client.request({
     path = "/_signalr/" .. url_encode(conn.project) .. "/signalr/" .. action .. "?" .. table.concat(query, "&"),
     method = opts.method or "GET",
     raw_body = opts.body,
     content_type = opts.content_type,
     silent = true,
-    on_success = on_success,
-    on_error = on_error or function() end,
+    on_success = function(data, response)
+      -- Negotiate's reply holds the connection token
+      note(conn, "← " .. action .. " " .. (response and response.status or "?") .. " "
+        .. (action == "negotiate" and "(connection token " .. (type(data) == "table" and data.ConnectionToken
+          and "received" or "missing") .. ")" or sample(data)))
+      if on_success then
+        on_success(data, response)
+      end
+    end,
+    on_error = function(err, response)
+      note(conn, "← " .. action .. " failed: " .. tostring(err))
+      -- Why the server refused: Azure DevOps names it in X-TFS-ServiceError (URL-encoded) and
+      -- the auth challenges it accepts in WWW-Authenticate
+      for _, header in ipairs(type(response) == "table" and response.headers or {}) do
+        local name, value = header:match("^([^:]+):%s*(.*)$")
+        local key = name and name:lower() or ""
+        if key == "x-tfs-serviceerror" or key == "www-authenticate" or key:match("^x%-vss%-") then
+          note(conn, "   " .. name .. ": " .. value:gsub("%%(%x%x)", function(hex)
+            return string.char(tonumber(hex, 16))
+          end))
+        end
+      end
+      if type(response) == "table" and type(response.body) == "string" and response.body ~= "" then
+        note(conn, "   body: " .. response.body:gsub("%s+", " "):sub(1, 300))
+      end
+      if on_error then
+        on_error(err)
+      end
+    end,
   })
 end
 
@@ -65,7 +114,9 @@ local function fail(conn, generation, err)
   conn.generation = conn.generation + 1
   conn.failures = conn.failures + 1
   conn.token, conn.message_id, conn.groups_token, conn.connected = nil, nil, nil, false
+  note(conn, "failure " .. conn.failures .. ": " .. tostring(err))
   if conn.failures > MAX_FAILURES then
+    note(conn, "giving up")
     conn.stopped = true
     connections[conn.run_id] = nil
     if not warned then
@@ -93,10 +144,20 @@ local function dispatch(conn, payload)
       table.insert(lines, line)
     end
   end
+  local matched = false
   for _, sub in pairs(conn.subscribers) do
     if sub.step_id == step or (not step and sub.step_id == record) then
+      matched = true
       sub.on_lines(lines)
     end
+  end
+  if not matched then
+    local watching = {}
+    for _, sub in pairs(conn.subscribers) do
+      table.insert(watching, sub.step_id)
+    end
+    note(conn, ("%d lines for step %s (record %s) dropped: watching %s"):format(#lines, tostring(step),
+      tostring(record), table.concat(watching, ", ")))
   end
 end
 
@@ -113,6 +174,8 @@ local function receive(conn, data)
     conn.groups_token = data.G
   end
   for _, message in ipairs(type(data.M) == "table" and data.M or {}) do
+    note(conn, "message " .. (type(message) == "table" and tostring(message.H) .. "." .. tostring(message.M) .. " "
+      .. sample(message.A) or sample(message)))
     if type(message) == "table" and lower(message.M) == "logconsolelines" and type(message.A) == "table" then
       for _, payload in ipairs(message.A) do
         dispatch(conn, payload)
@@ -124,6 +187,7 @@ end
 
 local function invoke(conn, method, args, callback)
   conn.invocation = conn.invocation + 1
+  note(conn, "invoke " .. method .. " " .. sample(args))
   local data = vim.json.encode({ H = HUB, M = method, A = args, I = conn.invocation })
   request(conn, "send", nil, function(response)
     callback(not (type(response) == "table" and response.E), type(response) == "table" and response.E or nil)
@@ -182,6 +246,7 @@ function connect(conn)
 end
 
 local function stop(conn)
+  note(conn, "stopped (no more subscribers)")
   conn.stopped = true
   connections[conn.run_id] = nil
   -- The poll in flight comes back on its own (and is ignored); abort frees the connection now
@@ -213,6 +278,7 @@ function M.subscribe(run, step_id, on_lines)
   local id = next_subscriber
   conn.subscribers[id] = { step_id = lower(step_id), on_lines = on_lines }
   conn.count = conn.count + 1
+  note(conn, "subscribe step " .. tostring(lower(step_id)) .. " (project " .. conn.project .. ")")
   if conn.count == 1 then
     connect(conn)
   end
@@ -220,11 +286,32 @@ function M.subscribe(run, step_id, on_lines)
     if conn.subscribers[id] then
       conn.subscribers[id] = nil
       conn.count = conn.count - 1
+      note(conn, "unsubscribe step " .. tostring(lower(step_id)))
       if conn.count == 0 and not conn.stopped then
         stop(conn)
       end
     end
   end
+end
+
+--- Show the trace in a scratch buffer
+function M.show_trace()
+  local lines = { "Workhorse live log feed (newest last)", "" }
+  if #trace == 0 then
+    table.insert(lines, "Nothing yet: no log view of a running step has subscribed since Neovim started")
+    table.insert(lines, "(builds.live_console = " .. tostring(config.get().builds.live_console) .. ")")
+  end
+  for _, line in ipairs(trace) do
+    table.insert(lines, (line:gsub("\n", " ")))
+  end
+  vim.cmd("botright new")
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.bo[bufnr].buftype = "nofile"
+  vim.bo[bufnr].bufhidden = "wipe"
+  vim.bo[bufnr].swapfile = false
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+  vim.bo[bufnr].modifiable = false
+  vim.api.nvim_win_set_cursor(0, { #lines, 0 })
 end
 
 return M

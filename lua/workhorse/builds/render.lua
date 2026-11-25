@@ -337,7 +337,7 @@ function M.render_stages(run, records, width, expanded, live)
           { kind = "job", record = job, has_children = #steps > 0 }, duration_virt(job))
         if job_open then
           for _, step in ipairs(steps) do
-            local name_hl = not step.log and "WorkhorseBuildPending" or nil
+            local name_hl = not builds_api.has_log_view(step) and "WorkhorseBuildPending" or nil
             add_line(view, tree_segments(step, 4, 0, false, name_hl), { kind = "step", record = step, job = job },
               duration_virt(step))
           end

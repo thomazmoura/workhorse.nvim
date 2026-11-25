@@ -1001,4 +1001,10 @@ function M.is_completed(status)
   return status == "completed"
 end
 
+-- A step has a log view once it has a log, or while it runs: the timeline gives a step its log
+-- only once the step finished (uploaded), and until then its lines stream from the live feed
+function M.has_log_view(step)
+  return step.log ~= nil or step.state == "inProgress"
+end
+
 return M
