@@ -2,6 +2,20 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [a4d0a33] - 2026-11-25
+
+### Added
+- Live watching modes: `off`, `completed` (follows the latest step with an uploaded log, as before the live feed) and `streaming` (also opens and follows the running step, its lines pushed by the SignalR feed)
+- `<leader>wu`, `<CR>` on the header line and `:Workhorse live` open a picker of the modes; `:Workhorse live off|completed|streaming` sets one directly (completed on the command line)
+
+### Changed
+- The run tree and log headers show `Live watching: streaming`, `Live watching: completed steps` or `Live watching disabled`
+- `builds.live_on_running` names the mode a running build opens in (`"streaming"` by default); `true` / `false` still mean `"streaming"` / `"off"`
+- Running steps open (run tree, step search) only in the `streaming` mode
+
+### Removed
+- `builds.live_console`: the live feed is the `streaming` mode (a legacy `live_console = false` with `live_on_running = true` opens running builds in `completed`)
+
 ## [ea74fa1] - 2026-11-19
 
 ### Added
