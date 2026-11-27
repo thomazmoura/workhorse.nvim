@@ -2,6 +2,11 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [10c3012] - 2026-11-27
+
+### Changed
+- The live watching mode picked (`<leader>wu`, `<CR>` on the header line, `:Workhorse live`) is saved in the session file: running builds opened later, in this session or the next ones, open in it; `builds.live_on_running` is the mode until one is picked
+
 ## [a4d0a33] - 2026-11-25
 
 ### Added
