@@ -43,6 +43,15 @@ function M.get_last_build()
   return read().last_build
 end
 
+-- Live watching mode of the build views last picked ("off", "completed" or "streaming")
+function M.save_live_mode(mode)
+  save("live_mode", mode)
+end
+
+function M.get_live_mode()
+  return read().live_mode
+end
+
 function M.save_last_repo(repo)
   save("last_repo", { id = repo.id, name = repo.name, project = repo.project, web_url = repo.web_url })
 end

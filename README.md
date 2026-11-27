@@ -210,7 +210,8 @@ require("workhorse").setup({
     refresh_interval = 5000, -- auto-refresh interval (ms) while a run is in progress
     live_interval = 5000,    -- refresh interval (ms) while live watching
     -- live watching mode a running build opens in: "streaming", "completed" or "off"
-    -- (true / false stand for "streaming" / "off"; see "Live watching")
+    -- (true / false stand for "streaming" / "off"); only until a mode is picked, which is
+    -- saved and used from then on (see "Live watching")
     live_on_running = "streaming",
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
     max_concurrent = 4,      -- parallel requests when filling the per-stage icons
@@ -657,11 +658,12 @@ headers show `Live watching: streaming`, `Live watching: completed steps` or `Li
 carries over to every build buffer. While live watching is on, the views jump to the latest log on
 each refresh, so turn it off to browse other steps.
 
-Opening a running build from the runs list (or the run you just queued) switches live watching
-to the `builds.live_on_running` mode (`"streaming"` by default) and jumps to the latest log, even
-if you turned it off earlier. Going back up from a log does not, so turning it off to browse a
-run's steps sticks until you open a running build again. Set `builds.live_on_running = "off"`
-(or `false`) to keep it off until you pick a mode.
+The mode you pick is saved (in `stdpath("data")/workhorse_session.json`, with the last query and
+pipeline): opening a running build from the runs list (or the run you just queued) switches live
+watching to the last picked mode, in this session or the next ones, and jumps to the latest log.
+Until you pick one, it opens in the `builds.live_on_running` mode (`"streaming"` by default; set it
+to `"off"` or `false` to start with live watching off). Picking `off` keeps the running builds you
+open later off too, until you pick another mode.
 
 #### Lines of a running step
 

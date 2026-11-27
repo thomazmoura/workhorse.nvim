@@ -1218,9 +1218,14 @@ function M.open_runs(definition_id, definition_name, focus_run_id)
   }, focus_run_id)
 end
 
--- Mode a running build opens in (builds.live_on_running): a mode name, or true ("streaming";
--- "completed" with the legacy builds.live_console = false) / false ("off")
+-- Mode a running build opens in: the last one picked (saved in the session), else
+-- builds.live_on_running: a mode name, or true ("streaming"; "completed" with the legacy
+-- builds.live_console = false) / false ("off")
 local function opening_mode()
+  local saved = require("workhorse.session").get_live_mode()
+  if MODE_LABELS[saved] then
+    return saved
+  end
   local opts = config.get().builds
   local value = opts.live_on_running
   if value == true then
@@ -1285,7 +1290,8 @@ function M.live_mode()
 end
 
 -- Set the live watching mode: when on, visible run tree and log views jump to the latest step's
--- log, and every tick (builds.live_interval) follows it as steps start and finish
+-- log, and every tick (builds.live_interval) follows it as steps start and finish. The mode is
+-- saved: running builds opened later (in this session or the next ones) open in it
 function M.set_live_mode(mode)
   if not MODE_LABELS[mode] then
     vim.notify("Workhorse: Unknown live watching mode: " .. tostring(mode) .. " (off, completed, streaming)",
@@ -1293,6 +1299,7 @@ function M.set_live_mode(mode)
     return
   end
   live_mode = mode
+  require("workhorse.session").save_live_mode(mode)
   vim.notify("Workhorse: Live watching " .. (live() and MODE_LABELS[mode] or "disabled"), vim.log.levels.INFO)
   -- Snapshot first: following a log opens new views, and cached timelines answer synchronously
   local visible = {}

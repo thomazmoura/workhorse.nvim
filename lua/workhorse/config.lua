@@ -127,7 +127,9 @@ local defaults = {
     live_interval = 5000, -- refresh interval (ms) while live watching (follows the latest step's log)
     -- Live watching mode a running build opens in (or a run just queued): "streaming" (follows the
     -- running step, its lines pushed as they are written, like on the web), "completed" (follows the
-    -- latest step with an uploaded log) or "off". true / false stand for "streaming" / "off"
+    -- latest step with an uploaded log) or "off". true / false stand for "streaming" / "off".
+    -- Only until a mode is picked (<leader>wu, :Workhorse live): the picked mode is saved and used
+    -- from then on
     live_on_running = "streaming",
     strip_timestamps = true, -- hide the ISO timestamp prefix on log lines
     max_concurrent = 4, -- parallel timeline requests when filling stage icons

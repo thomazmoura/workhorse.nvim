@@ -122,7 +122,7 @@ repository and identity caches are locksmith caches of the `workhorse` namespace
 - `:Workhorse query [id]` - Open saved query
 - `:Workhorse apply` - Apply pending changes
 - `:Workhorse state` - Change state of item under cursor
-- `:Workhorse live [off|completed|streaming]` - Live watching mode of the build views (picked without a mode; also `<leader>wu`, `<CR>` on the header line; `builds.live_on_running`: the mode a running build opens in)
+- `:Workhorse live [off|completed|streaming]` - Live watching mode of the build views (picked without a mode; also `<leader>wu`, `<CR>` on the header line; saved in `session.lua` and used by the running builds opened later; `builds.live_on_running`: the mode a running build opens in until one is picked)
 - `:Workhorse live trace` - Show what the live log feed did
 - `:Workhorse refresh` - Refresh from server (also `<leader>wr`, global: what `<leader>R` does in the current Workhorse buffer)
 - `:Workhorse resume` - Reopen last query
