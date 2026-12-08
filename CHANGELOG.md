@@ -2,6 +2,15 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [732a12b] - 2026-12-08
+
+### Added
+- "Open other pipelines of this project" line in the header of the runs list of a pipeline of the repository Neovim is in (shown when the repository has other pipelines that are not hidden): `<CR>` opens the picker of the repository's pipelines
+
+### Changed
+- `<leader>wb` opens the runs of the repository's starred (main) pipeline directly, as it already did for a repository with a single pipeline
+- `<leader>w<M-b>` opens the picker of the repository's pipelines (the starred one first) instead of the picker of every pipeline, which stays available as `:Workhorse builds`
+
 ## [ea47ecc] - 2026-12-08
 
 ### Added
