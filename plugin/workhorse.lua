@@ -51,6 +51,10 @@ vim.api.nvim_create_user_command("Workhorse", function(opts)
     require("workhorse").refresh_identities()
   elseif cmd == "libraries" then
     require("workhorse").list_libraries()
+  elseif cmd == "agents" then
+    -- A pool name may have spaces ("Azure Pipelines")
+    local pool = #args > 1 and table.concat(vim.list_slice(args, 2), " ") or nil
+    require("workhorse").list_agents(pool)
   elseif cmd == "PRs" or cmd == "prs" then
     require("workhorse").pick_prs()
   elseif cmd == "live" and args[2] == "trace" then
@@ -93,6 +97,7 @@ Workhorse commands:
   :Workhorse repos here  - Screen of the repository of the working directory (default branch, security, policies)
   :Workhorse identities refresh - Update the identity cache (users and groups)
   :Workhorse libraries   - Libraries (variable groups): variables, pipelines allowed and security
+  :Workhorse agents [pool] - Agents of a pool (default: agent_pools.default, else the last picked)
   :Workhorse live [mode] - Live watching of build logs: off, completed or streaming (picked without a mode)
   :Workhorse apply       - Apply changes to Azure DevOps
   :Workhorse refresh     - Refresh current buffer
@@ -108,7 +113,7 @@ end, {
     if #parts <= 2 then
       return vim.tbl_filter(function(item)
         return item:find(arg_lead, 1, true) == 1
-      end, { "PRs", "apply", "builds", "identities", "libraries", "live", "menu", "pipelines", "query", "refresh", "repos", "resume",
+      end, { "PRs", "agents", "apply", "builds", "identities", "libraries", "live", "menu", "pipelines", "query", "refresh", "repos", "resume",
         "resume-build", "state", "test" })
     end
     if #parts == 3 and parts[2] == "builds" then
@@ -135,6 +140,18 @@ end, {
       return vim.tbl_filter(function(item)
         return item:find(arg_lead, 1, true) == 1
       end, { "refresh" })
+    end
+    if #parts >= 3 and parts[2] == "agents" then
+      -- The pool names fetched last (the first completion fetches them)
+      local typed = table.concat(vim.list_slice(parts, 3), " ")
+      local done = typed:sub(1, #typed - #arg_lead)
+      local names = {}
+      for _, name in ipairs(require("workhorse.agent_pools").pool_names()) do
+        if name:lower():find(typed:lower(), 1, true) == 1 then
+          table.insert(names, name:sub(#done + 1))
+        end
+      end
+      return names
     end
     if #parts == 3 and parts[2] == "pipelines" then
       return vim.tbl_filter(function(item)
@@ -214,6 +231,13 @@ local function setup_highlights()
     WorkhorseRepoInherited = { link = "Comment" },
     WorkhorsePolicyReadonly = { link = "Comment" },
     WorkhorsePolicyFolder = { link = "Directory" },
+    -- Agent pools screen
+    WorkhorseAgentOnline = { link = "DiagnosticOk" },
+    WorkhorseAgentOffline = { link = "DiagnosticError" },
+    WorkhorseAgentDisabled = { link = "Comment" },
+    WorkhorseAgentDisabledTag = { link = "DiagnosticError" },
+    WorkhorseAgentOutdated = { link = "DiagnosticWarn" },
+    WorkhorseAgentCapabilities = { link = "Comment" },
     -- Decoration-only highlights (for composability - no colors, only styles)
     WorkhorseBold = { bold = true },
     WorkhorseItalic = { italic = true },
@@ -292,3 +316,7 @@ end, { silent = true, desc = "Workhorse: Repositories (create, rename, delete)" 
 vim.keymap.set("n", "<leader>wl", function()
   require("workhorse").list_libraries()
 end, { silent = true, desc = "Workhorse: Libraries (variable groups)" })
+
+vim.keymap.set("n", "<leader>wA", function()
+  require("workhorse").list_agents()
+end, { silent = true, desc = "Workhorse: Agents of the default agent pool" })

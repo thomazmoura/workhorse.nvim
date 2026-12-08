@@ -60,4 +60,13 @@ function M.get_last_repo()
   return read().last_repo
 end
 
+-- Agent pool last picked on the agent pools screen (opened again when no default is configured)
+function M.save_last_pool(pool)
+  save("last_pool", { id = pool.id, name = pool.name })
+end
+
+function M.get_last_pool()
+  return read().last_pool
+end
+
 return M

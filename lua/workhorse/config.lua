@@ -170,6 +170,13 @@ local defaults = {
     work_items_query = nil,
   },
 
+  -- Agent pools screen (:Workhorse agents, <leader>wA)
+  agent_pools = {
+    -- Pool (name or id) the screen always opens on; nil: the pool picked last (picked on the
+    -- first opening)
+    default = nil,
+  },
+
   -- Attachments section of the work item details
   attachments = {
     -- Folders a new line of the section completes from (not their subfolders), newest first,

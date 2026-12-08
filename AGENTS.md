@@ -66,6 +66,11 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 - `security.lua` - Roles (Reader, User, Administrator) per user and group (securityroles role assignments)
 - API: `api/libraries.lua`
 
+**Agent pools screen** (`lua/workhorse/agent_pools/`, `<leader>wA`, `:Workhorse agents [pool]`)
+- `init.lua` - Read-only list of the agents of one pool (organization-level), no wrap: online/offline circle, name, idle or the running build, last run (`builds_api.format_ago`) as text; right-aligned virtual text drawn for the window width (`draw_right`, redrawn on resize): the custom capability names (cut first, min 10 columns), the version when older than the pool's newest, "disabled" in red. The pool is the one given, else `agent_pools.default`, else the last picked (`session.lua` `last_pool`, saved only without a default), else picked; "Change pool" header action
+- `agent.lua` - Screen of one agent, styled like the library screen (self-contained section helpers): General (`Enabled: yes|no`, completed), Custom capabilities (editable, `ui/variable_lines.lua` with no flags) and System capabilities (read-only like the details' Discussion History: never parsed, flagged when edited); one `list_confirm`, then `set_enabled` then `update_user_capabilities`
+- API: `api/agents.lua` (`list_pools`, `list_agents`, `get_agent`, `set_enabled`: plain JSON PATCH, `update_user_capabilities`: PUT of the whole dictionary)
+
 **Pipeline screen** (`lua/workhorse/pipeline_screen/`; the runs list of `builds/init.lua` is its first tab)
 - `tabs.lua` - Runs │ Settings │ Variables tabs of one pipeline in the winbar, one buffer each (`<Tab>`/`<S-Tab>` normal mode, `g1`–`g3`, clickable)
 - `init.lua` - Editable tab buffers (pipeline name as title, `<CR>` back to the runs, rule, pinned title, `list_confirm` save); one definition table per pipeline shared by both tabs
@@ -131,6 +136,7 @@ repository and identity caches are locksmith caches of the `workhorse` namespace
 - `:Workhorse repos here` - Screen of the repository of the working directory (also `<leader>wg`)
 - `:Workhorse identities refresh` - Update the identity cache
 - `:Workhorse libraries` - Libraries (variable groups) screen (also `<leader>wl`)
+- `:Workhorse agents [pool]` - Agent pools screen (also `<leader>wA`)
 - `:Workhorse pipelines settings [id]` / `:Workhorse pipelines variables [id]` - Settings / Variables tab of a pipeline
 
 ## Development Notes

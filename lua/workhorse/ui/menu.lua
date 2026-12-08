@@ -15,6 +15,7 @@ local ENTRIES = {
   { "All Repos", function() workhorse().list_repos() end },
   { "All Repos Picker", function() workhorse().pick_repo() end },
   { "Libraries", function() workhorse().list_libraries() end },
+  { "Agent Pools", function() workhorse().list_agents() end },
   { "Builds of this project", function() workhorse().repo_builds() end },
   { "Last Build", function() workhorse().resume_build() end },
   { "All Builds", function() workhorse().list_pipelines() end },

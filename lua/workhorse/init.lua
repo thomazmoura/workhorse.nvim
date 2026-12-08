@@ -339,6 +339,16 @@ function M.list_libraries()
   require("workhorse.libraries_screen").open()
 end
 
+-- Open the agent pools screen: the agents of `pool` (a name or an id), else of the configured
+-- default pool (agent_pools.default), else of the pool picked last (picked on the first opening);
+-- <CR> on an agent opens its enabled flag and its capabilities
+function M.list_agents(pool)
+  if not check_config() then
+    return
+  end
+  require("workhorse.agent_pools").open(pool)
+end
+
 -- Query Azure DevOps to update the identity cache (users and groups)
 function M.refresh_identities()
   if not check_config() then
@@ -377,10 +387,13 @@ function M.refresh(opts)
   local libraries = package.loaded["workhorse.libraries_screen"]
   local library = package.loaded["workhorse.libraries_screen.library"]
   local pipeline_screen = package.loaded["workhorse.pipeline_screen"]
+  local agent_pools = package.loaded["workhorse.agent_pools"]
+  local agent = package.loaded["workhorse.agent_pools.agent"]
   if require("workhorse.builds").refresh() or require("workhorse.pipelines").refresh()
     or require("workhorse.prs").refresh() or require("workhorse.repos_screen").refresh()
     or (repo_tabs and repo_tabs.refresh()) or (libraries and libraries.refresh())
-    or (library and library.refresh()) or (pipeline_screen and pipeline_screen.refresh()) then
+    or (library and library.refresh()) or (pipeline_screen and pipeline_screen.refresh())
+    or (agent_pools and agent_pools.refresh()) or (agent and agent.refresh()) then
     return
   end
   -- Their own reload: the work item of a details buffer, the parameters of a "Run new build" form

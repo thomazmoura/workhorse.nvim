@@ -76,8 +76,9 @@ local function split_key(key, flags)
 end
 
 --- Variables of `lines` (line i being buffer line offset + i): { { name, secret, settable, value,
---- lnum } }, plus errors. `settable` is nil when `flags` does not have it
-function M.parse(lines, offset, flags)
+--- lnum } }, plus errors. `settable` is nil when `flags` does not have it; `noun` names a line's
+--- subject in the errors (default "variable")
+function M.parse(lines, offset, flags, noun)
   local entries, errors = {}, {}
   local has_settable = vim.tbl_contains(flags, "settable")
   for i, line in ipairs(lines) do
@@ -100,7 +101,7 @@ function M.parse(lines, offset, flags)
           lnum = lnum,
         }
         if entry.name == "" then
-          table.insert(errors, ("Line %d: variable without a name"):format(lnum))
+          table.insert(errors, ("Line %d: %s without a name"):format(lnum, noun or "variable"))
         else
           table.insert(entries, entry)
         end

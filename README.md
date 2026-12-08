@@ -19,6 +19,7 @@ A NeoVim plugin for editing Azure DevOps work items using an oil.nvim-style buff
 - **Pull requests** - Browse the pull requests of any repository, create them (also pushing the branch, linking a work item and setting auto-complete in one form), read their description and comments, review delta-style diffs, vote, complete them or set auto-complete
 - **Repositories** - Create, rename and delete the project's repositories from an editable list, and edit their permissions (Security) and branch policies (required reviewers, builds, linked work items...) as text, with every value completed
 - **Libraries** - The project's variable groups as an editable list, each one's variables (secrets included), the pipelines allowed to use it and its security (Reader, User or Administrator roles) edited as text
+- **Agent pools** - The agents of a pool (the default one, or any other picked): online or offline, idle or the build each one runs, its last run, its custom capabilities, and whether it is disabled or outdated; each agent's enabled flag and custom capabilities edited as text, its system capabilities shown read-only
 - **Context aware** - Open the pull requests and pipelines of the repository Neovim is in, found from its git remotes in a cache of every repository (encrypted on disk by locksmith.nvim)
 - **Progress like language servers** - A spinner while loading or saving (queries, refreshes, caches, new runs, pipelines and repositories): in [noice.nvim](https://github.com/folke/noice.nvim)'s LSP progress view when you use it, otherwise as a Neovim 0.12+ progress message
 - **Secrets under one password** - The PAT and the caches in the [locksmith.nvim](https://github.com/thomazmoura/locksmith.nvim) store shared with paperboy.nvim, unlocked once per Neovim (see "The PAT and locksmith")
@@ -247,6 +248,11 @@ require("workhorse").setup({
     work_items_query = nil,       -- saved query (id) completing the Work Items section; nil: the last query opened
   },
 
+  -- Agent pools screen (see "Agent Pools")
+  agent_pools = {
+    default = nil,                -- pool (name or id) always opened; nil: the pool picked last
+  },
+
   -- Attachments section of the work item details (see "Work Item Details")
   attachments = {
     -- Folders new attachments are completed from (not their subfolders), newest first.
@@ -308,6 +314,7 @@ In this mode:
 | `:Workhorse repos here` | The General, Security and Policies screen of the repository of the working directory (the repositories list when it is not a known one) |
 | `:Workhorse identities refresh` | Update the identity cache (users and groups) from Azure DevOps |
 | `:Workhorse libraries` | The libraries (variable groups) of the project as an editable list (create, rename, delete them), each with its Variables, Pipelines and Security screen (also `<leader>wl`, see "Libraries") |
+| `:Workhorse agents [pool]` | The agents of a pool (default: `agent_pools.default`, else the pool picked last), each with its Enabled and capabilities screen (also `<leader>wA`, see "Agent Pools") |
 | `:Workhorse menu` | Fuzzy menu of the screens (also `<leader>w/`, see "Menu") |
 
 ### Menu
@@ -323,6 +330,7 @@ In this mode:
 | All Repos | The repositories list (`:Workhorse repos list`) |
 | All Repos Picker | A repository picker (any project): the picked one's screen |
 | Libraries | The libraries list (`:Workhorse libraries`) |
+| Agent Pools | The agents of the default pool (`:Workhorse agents`) |
 | Builds of this project | The pipelines of the repository of the working directory (`:Workhorse builds here`) |
 | Last Build | The runs of the last opened pipeline (`:Workhorse builds resume`) |
 | All Builds | The pipelines screen (`:Workhorse pipelines list`) |
@@ -1461,6 +1469,72 @@ security: writing another role over it assigns that one here. A new `name: role`
 completed from the identity cache, see "Identity cache", or picked with `<leader>wa`) assigns a
 role, deleting a line removes the role assigned here (an inherited one cannot be removed).
 
+## Agent Pools
+
+`:Workhorse agents [pool]` (or `<leader>wA`) lists the agents of an agent pool of the organization,
+online ones first, one read-only line each:
+
+```
+Agents · Default   3 agents, 2 online, 1 running
+                                                            Change pool
+                                                                 Reload
+─────────────────────── ◇ ───────────────────────
+  build-01  running CI-main 20261208.3 (4m)   last run 3h ago        docker, JAVA_HOME
+  build-03  idle   last run 1d ago                                                node
+  build-02  offline   last run 2d ago                   node   v4.246.1   disabled
+```
+
+The circle is green when the agent is online and red when it is offline. Next come what it is
+doing (idle, or the pipeline and run it is running, and for how long) and when it last finished a
+job (the icon is that job's result).
+
+Aligned to the right are its custom capabilities, then its version, shown only when it is older
+than the newest version in the pool, then `disabled` in red when it is disabled. The lines never
+wrap. When there is no room, the capabilities are cut first, down to 10 columns.
+
+The pool opened is the one given (a name or an id, completed with `<Tab>`), else
+`agent_pools.default`, else the pool picked last. The first time, without a default, a picker asks
+for one. **Change pool** (`<CR>` on it) picks another; when no default is configured, it is
+remembered for the next time. `<CR>` on an agent opens its screen, `<M-/>` searches the agents,
+`gw` (or `gb`) opens the pool (or the agent under the cursor) in the browser and `<leader>R`
+reloads the list.
+
+### Enabled and capabilities of an agent
+
+The screen of an agent is styled like the library screen. The agent's name is the title; on its
+right are online or offline, what it is doing, its version and its pool. `<CR>` on the title, or
+`-` anywhere, goes back to the list. Then come three sections (`}`/`{` move between them,
+`g1`/`g2`/`g3` jump to one):
+
+```
+build-01                       online · idle · v4.248.0 · pool Default
+─────────────────────── ◇ ───────────────────────
+General
+└─ Enabled: yes
+
+─────────────────────── ◇ ───────────────────────
+
+Custom capabilities
+└─ JAVA_HOME: /usr/lib/jvm/java-17
+
+─────────────────────── ◇ ───────────────────────
+
+System capabilities                         42 · read-only
+├─ Agent.Name: build-01
+└─ ...
+```
+
+- **General**: `Enabled: yes` or `no`, completed while typing (`true`/`false` and `on`/`off` work
+  too). A disabled agent takes no new jobs.
+- **Custom capabilities**: the agent's user capabilities, one `name: value` line each, edited
+  freely. A new line adds one and deleting a line removes it; demands of a pipeline match them.
+- **System capabilities**: what the agent found on its machine, read-only. An edit there is
+  flagged, never saved, and `<leader>R` restores it.
+
+`<leader><leader>` lists the changes in one confirmation float (`~ Enabled: yes → no`, then the
+`+`/`~`/`-` capabilities). It then sets Enabled and replaces the custom capabilities, in that
+order. If Enabled fails, the capabilities are not sent.
+
 ## Repository cache
 
 The repository and pipeline pickers, and the keymaps that open what belongs to the repository
@@ -1557,6 +1631,8 @@ If no environment variable is set, the lualine component will not fetch any data
    - **Variable Groups**: Read (libraries); **Read, create, & manage** to create, change and
      delete them, and to change their security
    - **Pipeline Resources**: Use and manage (to change which pipelines may use a library)
+   - **Agent Pools**: Read (agent pools screen); **Read & manage** to enable or disable agents
+     and to change their custom capabilities
 5. Copy the token and store it with `locksmith set workhorse/pat` (or `:Locksmith set workhorse/pat`)
 
 ## License

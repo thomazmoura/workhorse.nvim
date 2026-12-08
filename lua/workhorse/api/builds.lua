@@ -1010,6 +1010,25 @@ function M.format_duration(start_iso, finish_iso)
   return s .. "s"
 end
 
+-- How long ago a timestamp was, e.g. "just now", "5m ago", "3h ago", "2d ago" ("" without one)
+function M.format_ago(iso)
+  local t = parse_time(iso)
+  if not t then
+    return ""
+  end
+  local secs = math.max(0, utc_now() - t)
+  if secs < 60 then
+    return "just now"
+  elseif secs < 3600 then
+    return math.floor(secs / 60) .. "m ago"
+  elseif secs < 86400 then
+    return math.floor(secs / 3600) .. "h ago"
+  elseif secs < 86400 * 60 then
+    return math.floor(secs / 86400) .. "d ago"
+  end
+  return math.floor(secs / (86400 * 30)) .. "mo ago"
+end
+
 -- Nerd Font circle icons: outlined for success/warning, solid for failure.
 -- Font Awesome 4 has no outlined exclamation circle, so the warning uses Material Design
 local CHECK = "" -- nf-fa-check_circle_o
