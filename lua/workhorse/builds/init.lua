@@ -369,23 +369,24 @@ local function load_commit_titles(bufnr, runs)
   end)
 end
 
--- Render the runs list from ctx.runs and restore the stage pips already known
+-- Render the runs list from ctx.runs, with the duration of each run and the stage pips already known
 local function render_runs(bufnr)
   local state = views[bufnr]
   local ctx = state.ctx
   local name = ctx.definition_name or ("Pipeline " .. ctx.definition_id)
-  apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips))
+  apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips, ctx.machines))
   load_commit_titles(bufnr, ctx.runs)
-  for run_id, chunks in pairs(ctx.pips) do
-    local lnum = run_line(state, run_id)
-    if lnum then
-      render.set_pips(bufnr, lnum, chunks)
+  for lnum, item in pairs(state.items or {}) do
+    if item.kind == "run" then
+      local id = item.run.id
+      render.set_pips(bufnr, lnum, render.run_pips(item.run, ctx.pips[id], ctx.machines[id]))
     end
   end
 end
 
 -- Fill stage pips for each run, at most `max_concurrent` timelines in flight.
--- Pips are kept per run id in ctx.pips, so re-renders (e.g. on resize) restore them.
+-- Pips are kept per run id in ctx.pips (the machines of the running jobs in ctx.machines), so
+-- re-renders (e.g. on resize) restore them.
 -- Completed runs come from the cache, so reloads only hit the API for running ones.
 local function load_pips(bufnr)
   local ctx = views[bufnr].ctx
@@ -406,9 +407,11 @@ local function load_pips(bufnr)
         end
         if records then
           ctx.pips[run.id] = render.stage_pips(records)
+          ctx.machines[run.id] = builds_api.running_machines(records)
           local lnum = run_line(state, run.id)
           if lnum then
-            render.set_run_pips(bufnr, lnum, run, state.width or view_width(bufnr), ctx.pips[run.id])
+            render.set_run_pips(bufnr, lnum, run, state.width or view_width(bufnr), ctx.pips[run.id],
+              ctx.machines[run.id])
           end
         end
         next_request()
@@ -440,6 +443,7 @@ loaders.runs = function(bufnr, opts)
     end
     ctx.runs = runs
     ctx.pips = ctx.pips or {}
+    ctx.machines = ctx.machines or {}
     render_runs(bufnr)
     load_pips(bufnr)
 
@@ -515,6 +519,16 @@ end
 loaders.stages = function(bufnr, opts)
   load_run_and_timeline(bufnr, opts, function(run, records)
     local state = views[bufnr]
+    -- Each stage shows up expanded to its jobs (steps stay folded), also one that appears later
+    -- (a queued run's timeline starts empty); later loads keep what was opened or closed since
+    local ctx = state.ctx
+    ctx.seen_stages = ctx.seen_stages or {}
+    for _, stage in ipairs(builds_api.stages(records)) do
+      if not ctx.seen_stages[stage.id] then
+        ctx.seen_stages[stage.id] = true
+        ctx.expanded[stage.id] = true
+      end
+    end
     state.ctx.records = records
     -- Opening a running build with live watching on jumps straight to its latest log; a run
     -- that succeeded stays on its tree

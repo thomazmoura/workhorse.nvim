@@ -605,25 +605,33 @@ The header lines are links: `<CR>` on the pipeline name opens the runs list, and
 stage or job line it opens the run tree with that line expanded into view and the cursor on it.
 Below the run line (result, branch, queue date, author and duration), a third line shows the
 title of the commit the run built (the first line of its message), trimmed to fit the window.
+In a log, the run line also names the machine (agent) its job ran on (`󰒋 agent-01`, after the
+author), and so does the job line of the path, before its duration.
 
 - **Runs**: one line per run with its result, branch, queue date, author and title (the title of
-  the commit it built, else its build number). The line never wraps: the per-stage icons on the
-  right, filled in as each run's timeline arrives, take priority, and the title shows as much as
-  fits before them (or nothing), re-trimmed when the window is resized. Commit titles come from
+  the commit it built, else its build number). On the right, how long the run took (or has been
+  running, updated on each refresh) shows the two biggest units (`1h25m`, `25m35s`, `35s`), then
+  the per-stage icons, filled in as each run's timeline arrives. While a run is in progress, the
+  machines its running jobs are on come first (`󰒋 agent-01, agent-02  3m20s  ●-○-○`). The line
+  never wraps: these take priority, and the title shows as much as fits before them (or nothing),
+  re-trimmed when the window is resized. Commit titles come from
   the CI trigger, else from the Azure Repos Git commits (one request per repository, kept for the
   session).
-- **Run tree**: stages > jobs > steps, all loaded at once and collapsed to the stage level.
+- **Run tree**: stages > jobs > steps, all loaded at once and opened with the stages expanded to
+  their jobs (steps folded; a stage that appears later opens the same way).
   `<CR>` or `<Space>` on a stage or job expands or collapses the level below (`▸` collapsed,
   `▾` expanded). On a step it opens the log. Steps that have not started yet are dimmed.
   Collapsing a stage remembers which of its jobs were open. The usual fold commands work on the
   tree too: `zo`/`zc`/`za` (and `zO`/`zC`/`zA`) on the line under the cursor (`zc` on a step or a
   collapsed line collapses the level above it), `zr`/`zm` open or close one more level of the
-  whole tree, `zR`/`zM` all of it.
+  whole tree, `zR`/`zM` all of it. Each job line shows the machine (agent) it ran on before its
+  duration (`󰒋 agent-01  3m20s`), so the jobs of a stage that ran on different machines tell
+  apart; when the whole run ran on one machine, the run line names it too, after the author.
 - **Log**: the step's log, with `##[error]`, `##[warning]` and `##[section]` lines highlighted.
 
 Run lines are colored per section through highlight groups you can override:
-`WorkhorseBuildBranch` and `WorkhorseBuildDate` (stronger), and `WorkhorseBuildAuthor` and
-`WorkhorseBuildMessage` (muted). The rule that closes each header uses `WorkhorseBuildSeparator`.
+`WorkhorseBuildBranch` and `WorkhorseBuildDate` (stronger), and `WorkhorseBuildAuthor`,
+`WorkhorseBuildMachine` and `WorkhorseBuildMessage` (muted). The rule that closes each header uses `WorkhorseBuildSeparator`.
 
 Status icons use Nerd Font circles, so a [Nerd Font](https://www.nerdfonts.com/) is required.
 Success and warning are outlined, failure is solid: `` succeeded (`nf-fa-check_circle_o`),
@@ -886,7 +894,10 @@ usual fold commands (`zo`, `zc`, `za`, `zR`, `zM`...) work too. Folded lines are
 saved like the others.
 
 Each pipeline on screen shows the status of its latest run on the right: its icon, branch and
-queue date, plus the elapsed time while it runs (`  main (07/10/26 10:00) 3m 12s`). Only the
+queue date and, while it runs, the machines its running jobs are on and the elapsed time before
+them (`󰒋 agent-01, agent-02  3m12s   main (07/10/26 10:00)`; the machines come from the run's
+timeline, fetched along with each refresh of a running status). Every build screen uses the same
+order: machines, duration, then the status. Only the
 visible pipelines are fetched — the ones inside a closed fold wait until it opens — and they are
 fetched together in one request. A status is refreshed every 5 seconds while its run is in
 progress and every minute once it has finished (`pipelines.status_running_interval` /

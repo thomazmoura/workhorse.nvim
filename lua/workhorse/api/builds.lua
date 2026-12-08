@@ -809,6 +809,51 @@ function M.steps_of_job(records, job)
   return M.children(records, job.id, "Task")
 end
 
+-- Machine (agent) a job ran on: its workerName, else the first one of its steps; nil when it never
+-- got an agent (skipped, waiting, or a phase standing in for its jobs)
+function M.machine_of(records, job)
+  if job.workerName and job.workerName ~= "" then
+    return job.workerName
+  end
+  for _, step in ipairs(M.steps_of_job(records, job)) do
+    if step.workerName and step.workerName ~= "" then
+      return step.workerName
+    end
+  end
+end
+
+-- Machines of the jobs in progress, each once, in timeline order (empty when nothing runs)
+function M.running_machines(records)
+  local machines, seen = {}, {}
+  for _, r in ipairs(records) do
+    if r.type == "Job" and r.state == "inProgress" then
+      local m = M.machine_of(records, r)
+      if m and not seen[m] then
+        seen[m] = true
+        table.insert(machines, m)
+      end
+    end
+  end
+  return machines
+end
+
+-- The machine of a run when every job that got an agent ran on the same one, else nil
+function M.run_machine(records)
+  local machine
+  for _, r in ipairs(records) do
+    if r.type == "Job" then
+      local m = M.machine_of(records, r)
+      if m then
+        if machine and machine ~= m then
+          return nil
+        end
+        machine = m
+      end
+    end
+  end
+  return machine
+end
+
 -- Find a record by id
 function M.find(records, id)
   for _, r in ipairs(records) do
@@ -958,9 +1003,9 @@ function M.format_duration(start_iso, finish_iso)
   local m = math.floor((secs % 3600) / 60)
   local s = secs % 60
   if h > 0 then
-    return string.format("%dh %dm", h, m)
+    return string.format("%dh%dm", h, m)
   elseif m > 0 then
-    return string.format("%dm %ds", m, s)
+    return string.format("%dm%ds", m, s)
   end
   return s .. "s"
 end

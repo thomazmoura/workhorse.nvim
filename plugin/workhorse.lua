@@ -178,6 +178,7 @@ local function setup_highlights()
     WorkhorseBuildBranch = { link = "Function" },
     WorkhorseBuildDate = { link = "Constant" },
     WorkhorseBuildAuthor = { link = "NonText" },
+    WorkhorseBuildMachine = { link = "NonText" },
     WorkhorsePipelineHidden = { link = "Comment" },
     WorkhorseBuildMessage = { link = "Comment" },
     WorkhorseRunKey = { link = "Identifier" },

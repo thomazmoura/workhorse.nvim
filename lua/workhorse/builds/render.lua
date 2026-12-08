@@ -44,25 +44,64 @@ local function duration_virt(record)
   return { { d, "WorkhorseBuildMeta" } }
 end
 
--- Status of a run as right-aligned virtual text: icon, branch, queue date and, while it is
--- running, the elapsed time. opts.branch = false leaves the branch out
+local MACHINE_ICON = "󰒋" -- nf-md-server
+
+-- Machines (agents) as virtual text: "󰒋 agent-01, agent-02"; empty without any
+function M.machines(machines)
+  if not machines or #machines == 0 then
+    return {}
+  end
+  return { { MACHINE_ICON .. " " .. table.concat(machines, ", "), "WorkhorseBuildMachine" } }
+end
+
+-- Virtual text in the order every build screen uses: [machines] [duration] [status], two spaces
+-- apart, empty parts left out
+local function in_order(machines, duration, status)
+  local chunks = {}
+  for _, part in ipairs({ M.machines(machines), duration or {}, status or {} }) do
+    if #part > 0 then
+      if #chunks > 0 then
+        table.insert(chunks, { "  " })
+      end
+      vim.list_extend(chunks, part)
+    end
+  end
+  return chunks
+end
+
+-- Virtual text of a job line: the machine it ran on (when known), then its duration
+local function job_virt(job, machine)
+  local chunks = in_order(machine and { machine }, duration_virt(job))
+  return #chunks > 0 and chunks or nil
+end
+
+-- Right-aligned virtual text of a run line in the runs list: the machines its running jobs are on,
+-- how long it has been running (or took), then its stage pips. Computed when drawn, so a running
+-- run's time stays current
+function M.run_pips(run, pips, machines)
+  local duration = builds_api.format_duration(run.start_time, run.finish_time)
+  return in_order(machines, duration ~= "" and { { duration, "WorkhorseBuildMeta" } } or nil, pips)
+end
+
+-- Status of a run as right-aligned virtual text: while it is running, the machines its running jobs
+-- are on (opts.machines) and the elapsed time, then its icon, branch and queue date.
+-- opts.branch = false leaves the branch out
 function M.run_status(run, opts)
   if not run then
     return { { "no runs", "WorkhorseBuildMeta" } }
   end
+  opts = opts or {}
   local icon, hl = builds_api.status_icon(run.status, run.result)
-  local chunks = { { icon, hl } }
-  if not (opts and opts.branch == false) then
-    table.insert(chunks, { " " .. short_branch(run.source_branch), "WorkhorseBuildBranch" })
+  local status = { { icon, hl } }
+  if opts.branch ~= false then
+    table.insert(status, { " " .. short_branch(run.source_branch), "WorkhorseBuildBranch" })
   end
-  table.insert(chunks, { " (" .. builds_api.format_date(run.queue_time or run.start_time) .. ")", "WorkhorseBuildDate" })
-  if not builds_api.is_completed(run.status) then
-    local elapsed = builds_api.format_duration(run.start_time, nil)
-    if elapsed ~= "" then
-      table.insert(chunks, { " " .. elapsed, "WorkhorseBuildMeta" })
-    end
+  table.insert(status, { " (" .. builds_api.format_date(run.queue_time or run.start_time) .. ")", "WorkhorseBuildDate" })
+  if builds_api.is_completed(run.status) then
+    return status
   end
-  return chunks
+  local elapsed = builds_api.format_duration(run.start_time, nil)
+  return in_order(opts.machines, elapsed ~= "" and { { elapsed, "WorkhorseBuildMeta" } } or nil, status)
 end
 
 -- Stage pips (one status icon per stage, dash-separated) for a run, as virtual text chunks,
@@ -123,24 +162,29 @@ local function run_title(run)
   return builds_api.commit_title(run) or ("#" .. (run.build_number or run.id))
 end
 
--- Run info: status, branch (date) and author
-local function run_info(run, level)
+-- Run info: status, branch (date), author and, when given, the machine (agent) it ran on
+local function run_info(run, level, machine)
   local icon, hl = builds_api.status_icon(run.status, run.result)
-  return {
+  local segments = {
     { indent(level) },
     { icon, hl },
     { " " .. short_branch(run.source_branch), "WorkhorseBuildBranch" },
     { " (" .. builds_api.format_date(run.queue_time or run.start_time) .. ")", "WorkhorseBuildDate" },
     { "  " .. (run.requested_for or ""), "WorkhorseBuildAuthor" },
   }
+  if machine then
+    table.insert(segments, { "  " .. MACHINE_ICON .. " " .. machine, "WorkhorseBuildMachine" })
+  end
+  return segments
 end
 
--- Line of a run in the runs list: its info, then as much of its title as fits before the stage
--- pips (`pips`, right-aligned; RIGHT_RESERVE columns are kept for them while unknown). The pips
--- win: the line never wraps, the title is cut or left out instead
-local function run_list_segments(run, width, pips)
+-- Line of a run in the runs list: its info, then as much of its title as fits before its duration
+-- and stage pips (`pips`, right-aligned; RIGHT_RESERVE columns are kept for them while unknown).
+-- They win: the line never wraps, the title is cut or left out instead
+local function run_list_segments(run, width, pips, machines)
   local segments = run_info(run, 1)
-  local reserve = pips and (chunks_width(pips) + 1) or RIGHT_RESERVE
+  local right = chunks_width(M.run_pips(run, pips, machines))
+  local reserve = pips and (right + 1) or (RIGHT_RESERVE + right)
   local room = width - chunks_width(segments) - 2 - reserve
   local title = truncate(run_title(run), room)
   if title ~= "" then
@@ -184,19 +228,22 @@ local add_separator = M.add_separator
 
 -- Shared header: "Definition", then the path from the run down to the current
 -- level (path = { stage, job, step }, each one level deeper). Every header line is
--- a "nav" item linking back to the buffer of its level. `rerun` offers rerunning a stage
+-- a "nav" item linking back to the buffer of its level. `machine`: the agent the run (or the
+-- job of the path) ran on, shown after the author. `rerun` offers rerunning a stage
 -- of the finished run (the run tree picks which, a log reruns its own); `permit`, permitting the
 -- pipeline to use the resources a stage of the running run waits for.
-local function add_header(view, definition_name, run, path, width, live, rerun, permit)
+local function add_header(view, definition_name, run, path, width, live, rerun, permit, machine)
   local title = definition_name
   add_line(view, { { title, "WorkhorseBuildHeader" } }, { kind = "nav", target = "runs" })
   if run then
-    add_line(view, run_info(run, 1), { kind = "nav", target = "stages", run = run }, duration_virt(run))
+    add_line(view, run_info(run, 1, machine), { kind = "nav", target = "stages", run = run }, duration_virt(run))
     add_line(view, run_title_segments(run, width), { kind = "nav", target = "stages", run = run })
   end
   for i, record in ipairs(path or {}) do
+    -- The job line (second level) also shows the machine it ran on
+    local virt = i == 2 and job_virt(record, machine) or duration_virt(record)
     add_line(view, record_segments(record, i + 1, width), { kind = "nav", target = path_targets[i], record = record },
-      duration_virt(record))
+      virt)
   end
   -- The runs list offers queuing a new run; <CR> on the line opens the form
   if not run then
@@ -237,13 +284,14 @@ local function definition_of(run)
   return run.definition_name or ("Pipeline " .. (run.definition_id or "?"))
 end
 
--- `pips`: the stage pips known so far, by run id
-function M.render_runs(definition_name, runs, width, pips)
+-- `pips`: the stage pips known so far, by run id; `machines`: the machines of their running jobs
+function M.render_runs(definition_name, runs, width, pips, machines)
   local view = new_view()
   add_header(view, definition_name, nil, nil, width)
   add_separator(view, width)
   for _, run in ipairs(runs) do
-    add_line(view, run_list_segments(run, width, pips and pips[run.id]), { kind = "run", run = run })
+    add_line(view, run_list_segments(run, width, pips and pips[run.id], machines and machines[run.id]),
+      { kind = "run", run = run })
   end
   if #runs == 0 then
     add_line(view, { { indent(1) .. "No runs found", "WorkhorseBuildMeta" } })
@@ -301,7 +349,7 @@ local function add_issues(view, issues, width)
 end
 
 -- Run tree: stages > jobs > steps. `expanded` is a set of record ids whose
--- children are shown; everything starts collapsed to the stage level.
+-- children are shown; the tree opens with its stages expanded to their jobs (builds/init.lua).
 function M.render_stages(run, records, width, expanded, live)
   local streaming = live == "streaming"
   local view = new_view()
@@ -312,8 +360,9 @@ function M.render_stages(run, records, width, expanded, live)
     end
   end
   -- A finished run offers picking one of its stages to rerun (e.g. its deploy, for a rollback)
+  -- The run info line names the machine only when the whole run ran on one; else each job line does
   add_header(view, definition_of(run), run, nil, width, live, #builds_api.rerunnable_stages(records) > 0,
-    next(waiting) ~= nil)
+    next(waiting) ~= nil, builds_api.run_machine(records))
   add_separator(view, width)
   local stages = builds_api.stages(records)
   local issues = builds_api.run_issues(run, records)
@@ -337,7 +386,7 @@ function M.render_stages(run, records, width, expanded, live)
         local steps = builds_api.steps_of_job(records, job)
         local job_open = expanded[job.id]
         add_line(view, tree_segments(job, 3, #steps, job_open),
-          { kind = "job", record = job, has_children = #steps > 0 }, duration_virt(job))
+          { kind = "job", record = job, has_children = #steps > 0 }, job_virt(job, builds_api.machine_of(records, job)))
         if job_open then
           for _, step in ipairs(steps) do
             local name_hl = not builds_api.has_log_view(step, streaming) and "WorkhorseBuildPending" or nil
@@ -357,7 +406,9 @@ function M.render_log_header(run, stage, job, step, width, live, permit)
   local view = new_view()
   -- The log's stage can be rerun (classic pipelines pass a phase, which cannot)
   local rerun = stage ~= nil and builds_api.can_rerun_stage(stage)
-  add_header(view, definition_of(run), run, { stage, job, step }, width, live, rerun, permit)
+  local machine = (job and job.workerName ~= "" and job.workerName) or (step and step.workerName ~= "" and step.workerName)
+    or nil
+  add_header(view, definition_of(run), run, { stage, job, step }, width, live, rerun, permit, machine)
   add_separator(view, width)
   return view
 end
@@ -498,17 +549,18 @@ function M.set_pips(bufnr, lnum, chunks)
   vim.api.nvim_buf_set_extmark(bufnr, pips_ns, lnum - 1, 0, { virt_text = chunks, virt_text_pos = "right_align" })
 end
 
--- Redraw the line of a run in the runs list with its stage pips, its title cut to leave them room
-function M.set_run_pips(bufnr, lnum, run, width, chunks)
+-- Redraw the line of a run in the runs list with its stage pips (and the machines of its running
+-- jobs), its title cut to leave them room
+function M.set_run_pips(bufnr, lnum, run, width, chunks, machines)
   if not vim.api.nvim_buf_is_valid(bufnr) or lnum > vim.api.nvim_buf_line_count(bufnr) then
     return
   end
   local view = new_view()
-  add_line(view, run_list_segments(run, width, chunks), { kind = "run", run = run })
+  add_line(view, run_list_segments(run, width, chunks, machines), { kind = "run", run = run })
   if vim.api.nvim_buf_get_lines(bufnr, lnum - 1, lnum, false)[1] ~= view.lines[1] then
     M.replace(bufnr, view, lnum - 1, lnum)
   end
-  M.set_pips(bufnr, lnum, chunks)
+  M.set_pips(bufnr, lnum, M.run_pips(run, chunks, machines))
 end
 
 return M
