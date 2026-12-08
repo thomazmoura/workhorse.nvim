@@ -374,7 +374,8 @@ local function render_runs(bufnr)
   local state = views[bufnr]
   local ctx = state.ctx
   local name = ctx.definition_name or ("Pipeline " .. ctx.definition_id)
-  apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips, ctx.machines))
+  apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips, ctx.machines,
+    ctx.repo_pipelines ~= nil))
   load_commit_titles(bufnr, ctx.runs)
   for lnum, item in pairs(state.items or {}) do
     if item.kind == "run" then
@@ -421,6 +422,32 @@ local function load_pips(bufnr)
   next_request()
 end
 
+-- A pipeline of the repository Neovim is in offers, in its runs header, the picker of that
+-- repository's pipelines (the one of <leader>wb) when it has other (visible) ones: ctx.repo_pipelines
+local function load_repo_pipelines(bufnr)
+  local ctx = views[bufnr].ctx
+  local repos = require("workhorse.repos")
+  repos.current(function(repo, cache)
+    local state = views[bufnr]
+    if not repo or not state or state.ctx ~= ctx or not vim.api.nvim_buf_is_valid(bufnr) then
+      return
+    end
+    local all = repos.pipelines_of(cache, repo)
+    local own, others = false, false
+    for _, d in ipairs(all) do
+      own = own or d.id == ctx.definition_id
+    end
+    local definitions = repos.visible(cache, all)
+    for _, d in ipairs(definitions) do
+      others = others or d.id ~= ctx.definition_id
+    end
+    if own and others then
+      ctx.repo_pipelines = { repo = repo, definitions = definitions }
+      rerender(bufnr)
+    end
+  end)
+end
+
 loaders.runs = function(bufnr, opts)
   local state = begin(bufnr)
   if not state then
@@ -440,6 +467,7 @@ loaders.runs = function(bufnr, opts)
     end
     if not previous then
       require("workhorse.session").save_last_build(ctx.definition_id, ctx.definition_name)
+      load_repo_pipelines(bufnr)
     end
     ctx.runs = runs
     ctx.pips = ctx.pips or {}
@@ -941,6 +969,8 @@ local function select_item(bufnr)
       M.permit(bufnr)
     elseif item.target == "new_run" then
       M.new_run(nil, bufnr)
+    elseif item.target == "repo_pipelines" then
+      M.pick_repo_pipelines(ctx.repo_pipelines.repo, ctx.repo_pipelines.definitions)
     elseif item.target == "run_again" then
       M.run_again(bufnr)
     elseif item.target == "retry" then
@@ -1218,6 +1248,11 @@ function M.pick(opts)
     return
   end
   require("workhorse.telescope.builds").pick(opts)
+end
+
+-- The picker of <leader>wb: the (visible) pipelines of `repo`, the starred one first
+function M.pick_repo_pipelines(repo, definitions)
+  M.pick({ definitions = definitions, prompt_title = "Pipelines of " .. repo.name })
 end
 
 function M.open_runs(definition_id, definition_name, focus_run_id)

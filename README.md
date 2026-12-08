@@ -892,7 +892,10 @@ it survives `<leader>wR` and, with a cache key, new sessions.
 
 In the pipeline pickers, `<M-CR>` (insert or normal mode) makes the selected pipeline the main
 one of its repository, or no longer main when it already is. The main pipeline has a `★` prefix,
-and in the picker of `<leader>wb` it is listed first, so it is the one selected when the picker opens.
+and in the picker of the repository's pipelines (`<leader>w<M-b>`) it is listed first, so it is the
+one selected when the picker opens. `<leader>wb` skips the picker when the repository has a main
+pipeline and opens its runs; their header then has an "Open other pipelines of this project" line
+(`<CR>` opens the picker).
 The picker stays open and is redrawn. Each repository has at most one main pipeline. Like the hidden
 pipelines, it is kept in the repository cache, so it survives `<leader>wR` and new sessions.
 
@@ -1005,11 +1008,14 @@ Permit CQ to use it in this and future runs?
 **Pipeline Resources (Use and manage)** scope (or full access).
 
 Global keymaps (set by default): `<leader>wb` opens the pipelines of the repository Neovim is in
-(`:Workhorse builds here`: its runs when it has one, a picker of them when more, its `★` main
-pipeline selected first; the picker of every
-pipeline when the repository is not known), `<leader>wB` opens the pipelines screen
-(`:Workhorse pipelines list`) and `<leader>w<C-b>` reopens the last opened pipeline
-(`:Workhorse builds resume`); `<leader>w<M-b>` jumps straight to the picker of every pipeline. See "Repository cache" for the rest.
+(`:Workhorse builds here`: the runs of its `★` main pipeline, or of its only one; a picker of them
+otherwise; the picker of every pipeline when the repository is not known), `<leader>w<M-b>` always
+opens the picker of the repository's pipelines (its `★` main pipeline selected first),
+`<leader>wB` opens the pipelines screen (`:Workhorse pipelines list`) and `<leader>w<C-b>` reopens
+the last opened pipeline (`:Workhorse builds resume`). The runs list of a pipeline of the repository
+Neovim is in has an "Open other pipelines of this project" header line when the repository has
+other pipelines: `<CR>` on it opens that same picker. The picker of every pipeline is
+`:Workhorse builds`. See "Repository cache" for the rest.
 
 ## Pull Requests
 
@@ -1552,9 +1558,9 @@ wins. HTTPS and SSH remotes both match, with or without the user name.
 
 | Key | Action |
 |-----|--------|
-| `<leader>wb` | Pipelines of this repository: its runs when it has one, a picker of them when more (the `★` main one first; `<M-CR>` stars one) |
+| `<leader>wb` | Pipelines of this repository: the runs of its `★` main one or of its only one, a picker of them otherwise (`<M-CR>` stars one) |
 | `<leader>wB` | Pipelines screen (`:Workhorse pipelines list`) |
-| `<leader>w<M-b>` | Picker of every pipeline (`:Workhorse builds`), whatever the repository |
+| `<leader>w<M-b>` | Picker of the pipelines of this repository, even with a `★` main one (the picker of every pipeline when the repository is not known) |
 | `<leader>w<C-b>` | Reopen the last opened pipeline |
 | `<leader>wp` | Pull requests of this repository |
 | `<leader>wP` | Pull requests of any repository (picker) |

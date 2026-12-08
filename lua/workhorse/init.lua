@@ -257,9 +257,11 @@ function M.resume_prs()
   require("workhorse.prs").resume()
 end
 
--- Pipelines of the repository of Neovim's working directory: its runs when it has one pipeline,
--- a picker of them when more. Without a known repository (or pipeline), the picker of them all
-function M.repo_builds()
+-- Pipelines of the repository of Neovim's working directory: its runs when it has one pipeline or
+-- a starred (main) one, a picker of them otherwise (always with opts.pick). Without a known
+-- repository (or pipeline), the picker of them all
+function M.repo_builds(opts)
+  opts = opts or {}
   if not check_config() then
     return
   end
@@ -275,10 +277,15 @@ function M.repo_builds()
         repo.name, config.get().project), vim.log.levels.WARN)
       return require("workhorse.builds").pick()
     end
-    if #definitions == 1 then
-      return require("workhorse.builds").open_runs(definitions[1].id, definitions[1].name)
+    -- One pipeline, or a starred (main) one: straight to its runs, whose header offers the picker
+    -- when there are others (a hidden main one is not in `definitions`, so it is not opened)
+    local main = not opts.pick and (#definitions == 1 and definitions[1].id or repos.main_of(cache, repo.id))
+    for _, def in ipairs(definitions) do
+      if def.id == main then
+        return require("workhorse.builds").open_runs(def.id, def.name)
+      end
     end
-    require("workhorse.builds").pick({ definitions = definitions, prompt_title = "Pipelines of " .. repo.name })
+    require("workhorse.builds").pick_repo_pipelines(repo, definitions)
   end)
 end
 

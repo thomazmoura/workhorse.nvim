@@ -4,7 +4,7 @@ local M = {}
 -- cache (workhorse.repos), or from opts.definitions when given (e.g. those of one repository),
 -- without the hidden ones; opts.prompt_title replaces the title, opts.on_select(definition) what
 -- picking one does (default: open its runs). The main pipeline of each repository has a star
--- (listed first when opts.definitions is given, so <leader>wb preselects it); <M-CR> makes the
+-- (listed first when opts.definitions is given, so <leader>w<M-b> preselects it); <M-CR> makes the
 -- selected pipeline the main one of its repository, or no longer main when it already is
 function M.pick(opts)
   opts = opts or {}

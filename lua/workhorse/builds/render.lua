@@ -284,10 +284,15 @@ local function definition_of(run)
   return run.definition_name or ("Pipeline " .. (run.definition_id or "?"))
 end
 
--- `pips`: the stage pips known so far, by run id; `machines`: the machines of their running jobs
-function M.render_runs(definition_name, runs, width, pips, machines)
+-- `pips`: the stage pips known so far, by run id; `machines`: the machines of their running jobs;
+-- `repo_pipelines`: offer the picker of the other pipelines of the repository Neovim is in
+function M.render_runs(definition_name, runs, width, pips, machines, repo_pipelines)
   local view = new_view()
   add_header(view, definition_name, nil, nil, width)
+  if repo_pipelines then
+    add_line(view, { { "" } }, { kind = "nav", target = "repo_pipelines" },
+      { { " Open other pipelines of this project", "WorkhorseBuildMeta" } })
+  end
   add_separator(view, width)
   for _, run in ipairs(runs) do
     add_line(view, run_list_segments(run, width, pips and pips[run.id], machines and machines[run.id]),
