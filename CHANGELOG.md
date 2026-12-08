@@ -2,6 +2,11 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [fa317dd] - 2026-12-08
+
+### Changed
+- `<CR>` in insert mode submits the popup forms (new build, new pipeline, new pull request, new repository) after the usual confirmation, like `<CR>` in normal mode; with a completion menu open it still accepts the item
+
 ## [732a12b] - 2026-12-08
 
 ### Added
