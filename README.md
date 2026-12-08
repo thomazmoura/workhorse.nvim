@@ -386,7 +386,9 @@ opening it, and `<leader>gy` copies it to the clipboard (`"+`).
 
 Sending (applying) works the same on every screen: `<leader><leader>` in normal mode (buffer-local, so it
 replaces the global save-all mapping), `<C-CR>` in insert mode, and `<CR>` in normal mode only on popup
-screens (the forms). `:w` never sends. Every send asks first: `y`/`<CR>` confirms, `n`/`<Esc>` cancels.
+screens (the forms and the work item details). On the forms (new build, new pipeline, new pull request,
+new repository), whose fields are single lines, `<CR>` sends in insert mode too, unless a completion
+menu is open (it accepts the item then). `:w` never sends. Every send asks first: `y`/`<CR>` confirms, `n`/`<Esc>` cancels.
 
 When in a workhorse buffer (flat queries):
 
@@ -793,7 +795,7 @@ Queue: Default                                       agent queue for jobs withou
 - **Queue**: the agent queue for jobs whose YAML sets no `pool:`, offering the project's queues.
 
 Completion, `<Tab>`/`<S-Tab>`, `q`/`<Esc>` and the `builds.run_form` layout work as in the "Run
-new build" form. `<CR>` (normal mode) or `<leader><leader>` creates the pipeline after a
+new build" form. `<CR>` (normal or insert mode) or `<leader><leader>` creates the pipeline after a
 confirmation, then opens its (empty) runs list, where `Run new build` queues its first run. The
 pipeline's CI trigger follows the YAML file's `trigger:`.
 

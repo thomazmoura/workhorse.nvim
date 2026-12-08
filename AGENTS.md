@@ -32,7 +32,7 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 - `menu.lua` - Fuzzy menu of the screens (`<leader>w/`, `:Workhorse menu`; Telescope or vim.ui.select)
 - `picker.lua` - Shared fuzzy picker (Telescope or vim.ui.select), used by the menu and the `<M-/>` context search of each screen
 - `header.lua` - Header of the editable lists (title, `<CR>` actions, `───── ◇ ─────` rule; empty lines with virtual text) and the shared rule
-- `send.lua` - The send keys of every screen: `<leader><leader>` in normal mode (buffer-local, so it overrides the global save-all mapping), `<C-CR>` in insert mode only, `<CR>` in normal mode only on popup screens (the forms); `:w` does nothing (`ignore_write`). Every send asks first (`list_confirm` or `vim.fn.confirm` with `&Yes\n&No`): `y`/`<CR>` confirms, `n`/`<Esc>` cancels
+- `send.lua` - The send keys of every screen: `<leader><leader>` in normal mode (buffer-local, so it overrides the global save-all mapping), `<C-CR>` in insert mode only, `<CR>` in normal mode only on popup screens (the forms), and in insert mode too on the forms of `builds/form.lua` (single-line fields: it accepts an open completion, sends otherwise); `:w` does nothing (`ignore_write`). Every send asks first (`list_confirm` or `vim.fn.confirm` with `&Yes\n&No`): `y`/`<CR>` confirms, `n`/`<Esc>` cancels
 - `pinned.lua` - Frozen headers: a copy of a screen's header (lines and extmarks) pinned in a float while it is scrolled away
 
 **Repositories screen** (`lua/workhorse/repos_screen/`, `<leader>wG`; `<leader>wg` opens the screen of the repository of the working directory)

@@ -167,7 +167,16 @@ local function setup_keymaps(bufnr, spec)
   end
   vim.keymap.set("i", "<Tab>", insert_tab(1), with_desc("next field", { expr = true }))
   vim.keymap.set("i", "<S-Tab>", insert_tab(-1), with_desc("previous field", { expr = true }))
-  vim.keymap.set("i", "<CR>", choices.insert_cr, with_desc("accept the completion", { expr = true }))
+  -- A form's fields are single lines and it takes no new ones: <CR> accepts the completion when
+  -- its menu is open and submits otherwise, like in normal mode. The submit runs from a <Cmd>
+  -- (an expr mapping can't change the buffer or open the confirmation itself)
+  vim.keymap.set("i", "<CR>", function()
+    local keys = choices.insert_cr()
+    if keys ~= "<CR>" then
+      return keys
+    end
+    return ("<Cmd>lua require('workhorse.builds.form').submit_from_insert(%d)<CR>"):format(bufnr)
+  end, with_desc("accept the completion or " .. spec.submit_desc, { expr = true }))
   vim.keymap.set("n", "<Tab>", function()
     M.jump(1)
   end, with_desc("next field"))
@@ -191,6 +200,17 @@ local function setup_keymaps(bufnr, spec)
   end, with_desc("close", { nowait = true }))
 end
 
+--- Submit the form of `bufnr` from insert mode (its insert-mode <CR>): leave insert mode first,
+--- so the confirmation opens from normal mode, as with <C-CR>
+function M.submit_from_insert(bufnr)
+  local form = forms[bufnr]
+  if not form then
+    return
+  end
+  vim.cmd("stopinsert")
+  form.spec.submit(bufnr)
+end
+
 --- Create the buffer of a form (not shown yet, see M.show). `spec`:
 ---   title        float title
 ---   submit_desc  description of the submit keymaps
@@ -198,7 +218,7 @@ end
 ---                true marks a comma-separated list, completed one item at a time
 ---   decorate(bufnr)  highlights and hints, run on every change
 ---   on_change(bufnr)  optional, run on every change before decorate
----   submit(bufnr)  run by <CR> and <leader><leader> (not by :w)
+---   submit(bufnr)  run by <CR> (normal and insert mode), <C-CR> and <leader><leader> (not by :w)
 ---   keymaps(bufnr, with_desc)  optional extra keymaps
 ---   on_close(form)  optional, run once the form is closed, however it was closed
 --- `form` is the form's state (see M.get), `name` the buffer name and `lines` its content

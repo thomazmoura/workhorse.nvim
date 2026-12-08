@@ -2,7 +2,8 @@
 --   <leader><leader>  normal mode, on every screen (buffer-local: it overrides the global
 --                     mapping that saves all buffers)
 --   <C-CR>            insert mode only
---   <CR>              normal mode, on popup screens only (the forms, see M.map_enter)
+--   <CR>              normal mode, on popup screens only (the forms, see M.map_enter); in
+--                     insert mode too on the forms (builds/form.lua), when no completion is open
 --
 -- :w never sends: the screens are acwrite buffers whose BufWriteCmd does nothing (an auto-save
 -- plugin must not apply anything), see M.ignore_write.
