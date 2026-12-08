@@ -2,6 +2,14 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [ea47ecc] - 2026-12-08
+
+### Added
+- Agent pools screen (`:Workhorse agents [pool]`, `<leader>wA`, "Agent Pools" in the menu): the agents of a pool, online first, with an online/offline circle, idle or the running build, last run, and on the right their custom capabilities, their version when older than the pool's newest and "disabled" in red; the lines never wrap
+- `agent_pools.default` option: the pool always opened; without it the pool picked last (saved in the session) opens, or a picker on the first opening; "Change pool" picks another
+- Screen of an agent (`<CR>` on it): an editable `Enabled: yes|no` line, editable custom capabilities and read-only system capabilities, saved with one confirmation
+- `WorkhorseAgentOnline`, `WorkhorseAgentOffline`, `WorkhorseAgentDisabled`, `WorkhorseAgentDisabledTag`, `WorkhorseAgentOutdated` and `WorkhorseAgentCapabilities` highlight groups
+
 ## [cde5920] - 2026-12-08
 
 ### Added
