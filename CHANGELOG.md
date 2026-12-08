@@ -2,6 +2,18 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [cde5920] - 2026-12-08
+
+### Added
+- The runs list shows how long each run took (or has been running) before its stage icons, as the two biggest units (`1h25m`, `25m35s`, `35s`)
+- The machine (agent) a job ran on (`󰒋 agent-01`): on the job lines of the run tree, on the job line and the run line of a log header, and on the run line of a tree whose jobs all ran on one machine
+- While a build runs, the machines of its running jobs (comma-separated) show in the runs list, the pipelines screen (both tabs) and the pull request builds, always ordered machines, duration, status
+- `WorkhorseBuildMachine` highlight group
+
+### Changed
+- Durations drop the space between units (`3m12s`, `1h25m`)
+- The run tree opens with its stages expanded to their jobs; steps stay folded until opened
+
 ## [10c3012] - 2026-11-27
 
 ### Changed
