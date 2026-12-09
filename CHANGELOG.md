@@ -2,6 +2,14 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [e56d70a] - 2026-12-09
+
+### Added
+- A parameter or variable named `agent_name` (or `<prefix>agent_name`) in the "Run new build" form offers the agents of the saved agent pool (`agent_pools.default`, else the pool picked last on the agent pools screen), with a hint naming the pool
+
+### Changed
+- The "New pipeline" form's Queue field starts on the saved agent pool instead of `Default`
+
 ## [765bf02] - 2026-12-08
 
 ### Changed
