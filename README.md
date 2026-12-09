@@ -703,7 +703,7 @@ messages received and the steps they were for (connection tokens left out).
 | `-`, `<BS>` or `<Esc>` | Go back to the previous level |
 | `<leader>R` | Refresh |
 | `<leader>wu` | Pick the live watching mode (off, completed, streaming) |
-| `<leader>wn` | Run a new build of the pipeline (see "Running a new build"); on a run of the runs list, pre-filled with the values of that run (see "Running a build again") |
+| `<leader>wn` | Run a new build of the pipeline (see "Running a new build"); on a run of the runs list or on a build's screens (run tree, log), pre-filled with the values of that run, like the `Run new` header line (see "Running a build again") |
 | `<leader>wx` | Cancel the running build (the run under the cursor on the runs list), after confirming |
 | `<leader>wf` | Rerun the failed jobs of a failed run (see "Running a build again") |
 | `<leader>ws` | Rerun the stage under the cursor, or pick one, e.g. to redeploy an older run (see "Running a build again") |
@@ -968,7 +968,7 @@ through the completion menu or to the next value.
 ### Running a build again
 
 Once a run completes, its run tree and log headers replace the `Live watching`
-line with a `Run new` line. `<CR>` on it (or, on the runs list, `<leader>wn` on a run) opens the "Run new build" form pre-filled with that run's branch, runtime parameters and
+line with a `Run new` line. `<CR>` on it (or `<leader>wn` anywhere on the build's screens, or on a run of the runs list) opens the "Run new build" form pre-filled with that run's branch, runtime parameters and
 queue-time variables. The parameters are read from the YAML file on that branch.
 
 A failed run also shows `Rerun failed jobs` (in orange, `WorkhorseBuildRetry`). `<CR>` on it (or
@@ -1013,6 +1013,7 @@ Global keymaps (set by default): `<leader>wb` opens the pipelines of the reposit
 (`:Workhorse builds here`: the runs of its `★` main pipeline, or of its only one; a picker of them
 otherwise; the picker of every pipeline when the repository is not known), `<leader>w<M-b>` always
 opens the picker of the repository's pipelines (its `★` main pipeline selected first),
+`<leader>w<M-B>` opens the picker of every pipeline (`:Workhorse builds`),
 `<leader>wB` opens the pipelines screen (`:Workhorse pipelines list`) and `<leader>w<C-b>` reopens
 the last opened pipeline (`:Workhorse builds resume`). The runs list of a pipeline of the repository
 Neovim is in has an "Open other pipelines of this project" header line when the repository has
@@ -1563,6 +1564,7 @@ wins. HTTPS and SSH remotes both match, with or without the user name.
 | `<leader>wb` | Pipelines of this repository: the runs of its `★` main one or of its only one, a picker of them otherwise (`<M-CR>` stars one) |
 | `<leader>wB` | Pipelines screen (`:Workhorse pipelines list`) |
 | `<leader>w<M-b>` | Picker of the pipelines of this repository, even with a `★` main one (the picker of every pipeline when the repository is not known) |
+| `<leader>w<M-B>` | Picker of every pipeline (`:Workhorse builds`) |
 | `<leader>w<C-b>` | Reopen the last opened pipeline |
 | `<leader>wp` | Pull requests of this repository |
 | `<leader>wP` | Pull requests of any repository (picker) |

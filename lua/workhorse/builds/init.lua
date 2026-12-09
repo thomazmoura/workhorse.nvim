@@ -1090,10 +1090,12 @@ local function set_keymaps(bufnr)
   vim.keymap.set("n", "<leader>wx", function()
     M.cancel(bufnr)
   end, opts)
-  -- On a run of the runs list, run it again; elsewhere, a new build of the pipeline
+  -- On a run of the runs list or a build's screens (run tree, log), run it again like the "Run
+  -- new" header line; elsewhere, a new build of the pipeline
   vim.keymap.set("n", "<leader>wn", function()
     local item = current_item(bufnr)
-    if item and item.kind == "run" then
+    local state = views[bufnr]
+    if (item and item.kind == "run") or (state and state.ctx.run) then
       M.run_again(bufnr)
     else
       M.new_run(nil, bufnr)
