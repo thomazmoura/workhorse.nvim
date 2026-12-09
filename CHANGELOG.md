@@ -2,6 +2,16 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [a61df1e] - 2026-12-08
+
+### Added
+- `<leader>w<M-B>` opens the picker of every pipeline (`:Workhorse builds`), next to `<leader>w<M-b>`, which opens the picker of the repository's pipelines
+
+## [593d131] - 2026-12-08
+
+### Changed
+- `<leader>wn` on a build's screens (run tree, log) opens the "Run new build" form pre-filled with the values of that run, like the `Run new` header line, as it already did on a run of the runs list
+
 ## [fa317dd] - 2026-12-08
 
 ### Changed
