@@ -140,6 +140,27 @@ local function resolve_pool(wanted, callback)
   pick_pool(callback)
 end
 
+--- The pool the screen opens on without asking: the configured default (agent_pools.default),
+--- else the one picked last. callback(pool { id, name }), or callback(nil) when there is none (or
+--- the configured one is not found); never notifies nor picks. May call back right away
+function M.saved_pool(callback)
+  local default = configured_default()
+  if default then
+    local cached = pools_cache and find_pool(pools_cache, default)
+    if cached then
+      return callback(cached)
+    end
+    return fetch_pools(function(pools)
+      callback(pools and find_pool(pools, default) or nil)
+    end)
+  end
+  local last = session.get_last_pool()
+  if type(last) == "table" and last.id then
+    return callback({ id = last.id, name = last.name or ("#" .. last.id) })
+  end
+  callback(nil)
+end
+
 -- Lines -------------------------------------------------------------------------
 
 --- What an agent is doing, as chunks: running (pipeline, run, for how long), idle or offline

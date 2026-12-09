@@ -119,6 +119,12 @@ local function env_field(name)
   end
 end
 
+-- Agent fields, by name: "<prefix>agent_name" picks an agent of the saved pool (the default one
+-- of the agent pools screen, else the one picked last there)
+local function is_agent_field(name)
+  return name:lower():match("agent_name$") ~= nil
+end
+
 local function environment_by_name(form, name)
   for _, env in ipairs(form.environments or {}) do
     if env.name == name then
@@ -166,6 +172,9 @@ local function decorate(bufnr)
   local section
   -- Whose tags a tags field offers: its environment's, or all of them
   local function tags_hint(name)
+    if is_agent_field(name) and form.agent_pool then
+      return { "  · agents of " .. form.agent_pool.name, "WorkhorseRunHint" }
+    end
     local kind, prefix = env_field(name)
     if not parsed or kind ~= "tags" then
       return nil
@@ -256,6 +265,8 @@ local function field_choices(bufnr, lnum)
           return vim.tbl_map(display_value, p.values)
         elseif p and p.type == "boolean" then
           return { "true", "false" }
+        elseif is_agent_field(name) then
+          return form.agents
         end
         local kind, prefix = env_field(name)
         if not kind or not form.environments then
@@ -443,6 +454,43 @@ local function load_environments(bufnr)
   end)
 end
 
+-- Fetch the agents of the saved pool (once per form) when it has an agent name field
+local function load_agents(bufnr)
+  local form = forms.get(bufnr)
+  if not form or form.agents or form.loading_agents then
+    return
+  end
+  local needed = false
+  for _, field in ipairs(vim.list_extend(vim.list_slice(form.params), form.definition.variables)) do
+    needed = needed or is_agent_field(field.name)
+  end
+  if not needed then
+    return
+  end
+  form.loading_agents = true
+  require("workhorse.agent_pools").saved_pool(function(pool)
+    if not pool then
+      form.loading_agents = false
+      return
+    end
+    require("workhorse.api.agents").list_agents(pool.id, function(agents)
+      form.loading_agents = false
+      if not agents or forms.get(bufnr) ~= form then
+        return
+      end
+      local names = vim.tbl_map(function(agent)
+        return agent.name
+      end, agents)
+      table.sort(names, function(a, b)
+        return a:lower() < b:lower()
+      end)
+      form.agent_pool, form.agents = pool, names
+      decorate(bufnr)
+      forms.refresh_completion(bufnr)
+    end)
+  end)
+end
+
 -- Re-read the parameters for the branch typed in the form, keeping the values entered
 -- for parameters and variables that still exist
 function M.reload(bufnr)
@@ -470,6 +518,7 @@ function M.reload(bufnr)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, build_lines(form, values))
     decorate(bufnr)
     load_environments(bufnr)
+    load_agents(bufnr)
     if cursor then
       local win = vim.fn.win_findbuf(bufnr)[1]
       vim.api.nvim_win_set_cursor(win, { math.min(cursor[1], vim.api.nvim_buf_line_count(bufnr)), cursor[2] })
@@ -544,6 +593,7 @@ function M.open(definition_id, definition_name, run)
       -- Start on the branch value
       forms.show(bufnr, { 2, #vim.api.nvim_buf_get_lines(bufnr, 1, 2, false)[1] })
       load_environments(bufnr)
+      load_agents(bufnr)
 
       if definition.repository.type == "TfsGit" and definition.repository.id then
         builds_api.list_branches(definition.repository.id, function(branches)

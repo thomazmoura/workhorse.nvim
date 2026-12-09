@@ -29,9 +29,16 @@ M.FIELDS = {
 
 M.FIELD_BY_KEY = {}
 M.KEY_OF = {}
+local DEFAULT_OF = {}
 for _, field in ipairs(M.FIELDS) do
   M.FIELD_BY_KEY[field.key:lower()] = field.id
   M.KEY_OF[field.id] = field.key
+  DEFAULT_OF[field.id] = field.value
+end
+
+--- Initial value of the field `id` in the "New pipeline" form
+function M.default_of(id)
+  return DEFAULT_OF[id]
 end
 
 function M.short_branch(ref)

@@ -760,6 +760,10 @@ offers the tags of the VMs of the environment in the matching `environment_name`
 when it names none), with its default (e.g. `-`) first. Tags are a comma-separated list, each item
 completed on its own; the hint on the right says which environment the tags come from.
 
+A parameter or variable named `agent_name` (or `<prefix>agent_name`) offers the agents of the saved
+agent pool: `agent_pools.default`, else the pool picked last on the agent pools screen (see "Agent
+Pools"); the hint on the right names the pool. Without a saved pool it stays free text.
+
 `<CR>` (normal mode) or `<leader><leader>` queues the run after a confirmation (`<CR>` accepts it), then opens its run
 tree. Values are checked first (required, allowed values, booleans and numbers), and only
 values that differ from the pipeline's defaults are sent. `q` or `<Esc>` closes the form, and so
@@ -793,6 +797,8 @@ Queue: Default                                       agent queue for jobs withou
   current directory are offered instead; the hint on the right says which ones. A path not in the
   repository's list is flagged, but still accepted.
 - **Queue**: the agent queue for jobs whose YAML sets no `pool:`, offering the project's queues.
+  It starts on the saved agent pool (`agent_pools.default`, else the pool picked last on the agent
+  pools screen), `Default` without one.
 
 Completion, `<Tab>`/`<S-Tab>`, `q`/`<Esc>` and the `builds.run_form` layout work as in the "Run
 new build" form. `<CR>` (normal or insert mode) or `<leader><leader>` creates the pipeline after a

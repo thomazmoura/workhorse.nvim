@@ -243,6 +243,20 @@ function M.open(opts)
   local row = (opts.name and opts.name ~= "") and 4 or 2
   forms.show(bufnr, { row, #lines[row] })
 
+  -- The queue is the saved agent pool's (the default one of the agent pools screen, else the one
+  -- picked last there), unless the field was edited meanwhile
+  require("workhorse.agent_pools").saved_pool(function(pool)
+    if not pool or not form.alive() then
+      return
+    end
+    local parsed = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+    local lnum = parsed.lnums.queue
+    if lnum and parsed.queue == fields.default_of("queue") and pool.name ~= parsed.queue then
+      vim.api.nvim_buf_set_lines(bufnr, lnum - 1, lnum, false, { fields.KEY_OF.queue .. ": " .. pool.name })
+      decorate(bufnr)
+    end
+  end)
+
   -- What the fields offer, fetched in parallel
   fields.load_lists(form, function()
     on_change(bufnr)
