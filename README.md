@@ -699,7 +699,7 @@ messages received and the steps they were for (connection tokens left out).
 
 | Key | Action |
 |-----|--------|
-| `<CR>` or `<Space>` | Open the run / step log under the cursor, toggle a stage or job; on a header line, jump back to that level |
+| `<CR>` or `<Space>` | Open the run / step log under the cursor, toggle a stage or job; on a header line, jump back to that level (on the pipeline name of the runs list: the pipelines list, the cursor on that pipeline) |
 | `-`, `<BS>` or `<Esc>` | Go back to the previous level |
 | `<leader>R` | Refresh |
 | `<leader>wu` | Pick the live watching mode (off, completed, streaming) |

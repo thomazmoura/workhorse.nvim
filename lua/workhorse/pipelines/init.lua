@@ -93,9 +93,30 @@ local fold_spec = {
   end,
 }
 
+-- Put the cursor of the window showing the buffer on the line of the pipeline `id`, unfolding the
+-- folders around it. Returns whether the pipeline is on a line (state.revealed_at: that line)
+local function reveal(bufnr, id)
+  local win = vim.fn.win_findbuf(bufnr)[1]
+  if not win then
+    return false
+  end
+  for _, item in ipairs((tree.parse(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)))) do
+    if item.kind == "pipeline" and item.id == id then
+      vim.api.nvim_win_set_cursor(win, { item.lnum, 0 })
+      vim.api.nvim_win_call(win, function()
+        vim.cmd("normal! zvzz")
+      end)
+      buffers[bufnr].revealed_at = item.lnum
+      return true
+    end
+  end
+  return false
+end
+
 -- Render the pipelines of state.originals (without the hidden ones unless shown), replacing the
--- buffer content. The folders the user folded or unfolded stay so
-local function render(bufnr)
+-- buffer content. The folders the user folded or unfolded stay so. With `reveal_id`, the cursor
+-- goes to that pipeline (see reveal). Returns whether it did
+local function render(bufnr, reveal_id)
   local state = buffers[bufnr]
   local definitions = {}
   for id, original in pairs(state.originals) do
@@ -110,10 +131,14 @@ local function render(bufnr)
   state.loaded = true
   decorate(bufnr)
   fold.collapse(bufnr, fold_snapshot)
+  if reveal_id and reveal(bufnr, reveal_id) then
+    return true
+  end
   -- Loaded from scratch: the cursor starts on the first line below the header
   if first then
     header.focus_content(bufnr)
   end
+  return false
 end
 
 -- Whether the server's `definitions` are the pipelines of `originals` (same ids, names and paths)
@@ -159,15 +184,16 @@ local function load(bufnr, hard, from_cache)
   local function current()
     return buffers[bufnr] == state and state.generation == generation and vim.api.nvim_buf_is_valid(bufnr)
   end
-  local function show(list)
+  -- Returns whether the cursor went to the pipeline `reveal_id`
+  local function show(list, reveal_id)
     state.originals = {}
     for _, d in ipairs(list) do
       state.originals[d.id] = { name = d.name, path = d.path }
     end
-    render(bufnr)
+    return render(bufnr, reveal_id)
   end
-  local function place_cursor()
-    if hard then
+  local function place_cursor(revealed)
+    if hard and not revealed then
       header.focus_content(bufnr)
     end
   end
@@ -185,6 +211,15 @@ local function load(bufnr, hard, from_cache)
       return
     end
     state.loading, state.syncing = false, false
+    -- The pipeline to put the cursor on (M.open_at), unless the cursor left the line it was put on
+    -- when the cached pipelines showed
+    local reveal_id = state.reveal
+    state.reveal = nil
+    local win = vim.fn.win_findbuf(bufnr)[1]
+    if reveal_id and cached and state.revealed_at and win
+      and vim.api.nvim_win_get_cursor(win)[1] ~= state.revealed_at then
+      reveal_id = nil
+    end
     if list_err or not definitions then
       notify("Failed to list the pipelines: " .. tostring(list_err or "unknown error")
         .. (cached and " (showing the cached ones)" or ""), vim.log.levels.ERROR)
@@ -194,8 +229,7 @@ local function load(bufnr, hard, from_cache)
     repos.learn_definitions(definitions, true)
     if not cached then
       state.hidden = hidden
-      show(definitions)
-      place_cursor()
+      place_cursor(show(definitions, reveal_id))
       return
     end
     if same_definitions(state.originals, definitions) then
@@ -206,7 +240,7 @@ local function load(bufnr, hard, from_cache)
         .. " (discarding the pending changes)", vim.log.levels.WARN)
       return
     end
-    show(definitions)
+    show(definitions, reveal_id)
   end
 
   builds_api.list_definitions_full(function(result, err)
@@ -223,8 +257,7 @@ local function load(bufnr, hard, from_cache)
       cached = true
       state.loading, state.syncing = false, true
       state.hidden = hidden
-      show(cache.definitions)
-      place_cursor()
+      place_cursor(show(cache.definitions, state.reveal))
       sync_done = require("workhorse.progress").start("Fetching the server for pipeline updates")
     end
     joined()
@@ -464,6 +497,23 @@ function M.open_all()
   header.attach(bufnr, HEADER)
   header.focus_content(bufnr)
   load(bufnr, false, true)
+  return bufnr
+end
+
+--- Show the All tab in the current window with the cursor on the pipeline `definition_id` (its
+--- folders unfolded). While the list loads, the cursor goes there once it is rendered
+function M.open_at(definition_id)
+  -- A string when the runs were opened by :Workhorse builds <id>
+  definition_id = tonumber(definition_id)
+  local bufnr = M.open_all()
+  local state = buffers[bufnr]
+  state.revealed_at = nil
+  local found = state.loaded and reveal(bufnr, definition_id)
+  if state.loading or state.syncing then
+    state.reveal = definition_id
+  elseif not found and state.hidden[definition_id] and not show_hidden then
+    notify("The pipeline is hidden: <leader>w<C-h> shows the hidden pipelines", vim.log.levels.WARN)
+  end
   return bufnr
 end
 

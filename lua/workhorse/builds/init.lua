@@ -982,6 +982,9 @@ local function select_item(bufnr)
       else
         M.pick_stage_to_rerun(bufnr)
       end
+    elseif item.target == "runs" and state.kind == "runs" then
+      -- The title of the runs list: the pipelines list, on this pipeline
+      require("workhorse.pipelines").open_at(ctx.definition_id)
     elseif item.target == state.kind then
       return
     elseif item.target == "runs" then
