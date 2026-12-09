@@ -266,6 +266,15 @@ local MIN_CAPABILITIES = 10
 -- Columns between the line's text and the right side, and between the right side's parts
 local GAP = 3
 
+-- Names of the custom capabilities of an agent, sorted (case aside)
+local function capability_names(agent)
+  local names = vim.tbl_keys(agent.user_capabilities or {})
+  table.sort(names, function(a, b)
+    return a:lower() < b:lower()
+  end)
+  return names
+end
+
 -- Right side of an agent's line (virtual text), for a window `width` columns wide whose line
 -- takes `used` columns: its custom capabilities (trimmed first, down to MIN_CAPABILITIES), its
 -- version when it is older than `latest`, and "disabled"
@@ -277,10 +286,7 @@ local function right_side(agent, latest, used, width)
   if not agent.enabled then
     table.insert(fixed, { "disabled", "WorkhorseAgentDisabledTag" })
   end
-  local names = vim.tbl_keys(agent.user_capabilities or {})
-  table.sort(names, function(a, b)
-    return a:lower() < b:lower()
-  end)
+  local names = capability_names(agent)
   local chunks = {}
   if #names > 0 then
     local fixed_width = 0
@@ -425,7 +431,8 @@ local function current_agent(bufnr)
   return state and state.line_agents and state.line_agents[vim.api.nvim_win_get_cursor(0)[1]]
 end
 
--- Jump to an agent picked from the list
+-- Jump to an agent picked from the list, matched by its name, what it does and its custom
+-- capabilities (typing a capability's name keeps the agents that have it)
 local function search(bufnr)
   local state = buffers[bufnr]
   if not state.agents or #state.agents == 0 then
@@ -434,7 +441,12 @@ local function search(bufnr)
   require("workhorse.ui.picker").select(state.agents, {
     prompt = "Agents of " .. state.pool.name,
     format_item = function(agent)
-      return agent.name .. "  " .. M.activity(agent)[1][1]
+      local text = agent.name .. "  " .. M.activity(agent)[1][1]
+      local names = capability_names(agent)
+      if #names > 0 then
+        text = text .. "  [" .. table.concat(names, ", ") .. "]"
+      end
+      return text
     end,
   }, function(agent)
     for lnum, a in pairs(state.line_agents) do

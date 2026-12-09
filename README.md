@@ -355,6 +355,7 @@ pressed on, with the same picker as the menu:
 | Repositories list, repository screen | The repositories (any project): the picked one's screen |
 | Pull request list | The repositories: the picked one's pull requests (`:Workhorse PRs`) |
 | Pull request | The files it changes: the picked one's diff on the Changes tab |
+| Agent pools | The agents of the pool, with their custom capabilities (typing one filters by it): the picked one's line |
 
 ### Buffer Keymaps
 
@@ -1510,7 +1511,9 @@ wrap. When there is no room, the capabilities are cut first, down to 10 columns.
 The pool opened is the one given (a name or an id, completed with `<Tab>`), else
 `agent_pools.default`, else the pool picked last. The first time, without a default, a picker asks
 for one. **Change pool** (`<CR>` on it) picks another; when no default is configured, it is
-remembered for the next time. `<CR>` on an agent opens its screen, `<M-/>` searches the agents,
+remembered for the next time. `<CR>` on an agent opens its screen, `<M-/>` searches the agents
+(by name, what they do and their custom capabilities, listed in brackets: typing a capability's
+name keeps the agents that have it),
 `gw` (or `gb`) opens the pool (or the agent under the cursor) in the browser and `<leader>R`
 reloads the list.
 
