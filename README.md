@@ -620,11 +620,18 @@ In a log, the run line also names the machine (agent) its job ran on (`󰒋 agen
 author), and so does the job line of the path, before its duration.
 
 - **Runs**: one line per run with its result, branch, queue date, author and title (the title of
-  the commit it built, else its build number). On the right, how long the run took (or has been
+  the commit it built, else its build number). The author is the login of whom the run was
+  requested for (`ana.souza` for `ana.souza@contoso.com` or `CONTOSO\ana.souza`), or the display
+  name of a service identity (the build service). On the right, how long the run took (or has been
   running, updated on each refresh) shows the two biggest units (`1h25m`, `25m35s`, `35s`), then
   the per-stage icons, filled in as each run's timeline arrives. While a run is in progress, the
-  machines its running jobs are on come first (`󰒋 agent-01, agent-02  3m20s  ●-○-○`). The line
-  never wraps: these take priority, and the title shows as much as fits before them (or nothing),
+  machines its running jobs are on come first (`󰒋 agent-01, agent-02  3m20s  ●-○-○`). Once it has
+  completed, every machine it ran on comes first, each once, stage by stage in pipeline order: on
+  a build, SQL deploy and app deploy pipeline, the build's machine, then the SQL deploy's, then
+  each app deploy's (`󰒋 build-01, sql-01, app-01, app-02  12m5s  ●-●-●`). The machines take only
+  what the title leaves, cut with an ellipsis to fit (`󰒋 build-01, sql-0…`), but keep 10 columns
+  at least: only those cut the title. The line
+  never wraps: the duration and stage icons take priority, and the title shows as much as fits before them (or nothing),
   re-trimmed when the window is resized. Commit titles come from
   the CI trigger, else from the Azure Repos Git commits (one request per repository, kept for the
   session).
@@ -916,7 +923,10 @@ saved like the others.
 Each pipeline on screen shows the status of its latest run on the right: its icon, branch and
 queue date and, while it runs, the machines its running jobs are on and the elapsed time before
 them (`󰒋 agent-01, agent-02  3m12s   main (07/10/26 10:00)`; the machines come from the run's
-timeline, fetched along with each refresh of a running status). Every build screen uses the same
+timeline, fetched along with each refresh of a running status). A finished run shows every
+machine it ran on, in stage order, before its status (`󰒋 build-01, sql-01, app-01   main
+(07/10/26 10:00)`); its timeline is fetched once. The machines take only the room the pipeline's
+line leaves, cut with an ellipsis to fit, down to 10 columns. Every build screen uses the same
 order: machines, duration, then the status. Only the
 visible pipelines are fetched — the ones inside a closed fold wait until it opens — and they are
 fetched together in one request. A status is refreshed every 5 seconds while its run is in

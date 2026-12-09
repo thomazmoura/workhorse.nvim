@@ -43,6 +43,22 @@ local function validation_issues(results)
   return issues
 end
 
+-- Login of an identity: its uniqueName without the domain ("ana.souza@contoso.com" or
+-- "CONTOSO\ana.souza" -> "ana.souza"), else its display name (also for service identities,
+-- whose uniqueName ends in a GUID: "Build\<guid>")
+local function login_of(identity)
+  if type(identity) ~= "table" then
+    return nil
+  end
+  local unique = type(identity.uniqueName) == "string" and identity.uniqueName or ""
+  local login = unique:match("^[^\\]*\\(.+)$") or unique:match("^([^@]+)@") or unique
+  if login ~= "" and not login:match("^%x+%-%x+%-%x+%-%x+%-%x+$") then
+    return login
+  end
+  return identity.displayName
+end
+M.login_of = login_of
+
 local function map_run(b)
   strip_nulls(b)
   local trigger = b.triggerInfo or {}
@@ -62,7 +78,9 @@ local function map_run(b)
     source_branch = b.sourceBranch,
     source_version = b.sourceVersion,
     reason = b.reason,
-    requested_for = b.requestedFor and b.requestedFor.displayName,
+    -- Who the run was requested for: their login (requested_for_name: their display name)
+    requested_for = login_of(b.requestedFor),
+    requested_for_name = b.requestedFor and b.requestedFor.displayName,
     message = trigger["ci.message"],
     queue_time = b.queueTime,
     start_time = b.startTime,
@@ -835,6 +853,38 @@ function M.running_machines(records)
     end
   end
   return machines
+end
+
+-- Machines of every job that got an agent, each once, stage by stage in pipeline order (a build
+-- stage's machine, then a SQL deploy's, then each app deploy's)
+function M.all_machines(records)
+  local jobs = {}
+  for _, stage in ipairs(M.stages(records)) do
+    vim.list_extend(jobs, M.jobs_of_stage(records, stage))
+  end
+  if #jobs == 0 then
+    jobs = vim.tbl_filter(function(r)
+      return r.type == "Job"
+    end, records)
+  end
+  local machines, seen = {}, {}
+  for _, job in ipairs(jobs) do
+    local m = M.machine_of(records, job)
+    if m and not seen[m] then
+      seen[m] = true
+      table.insert(machines, m)
+    end
+  end
+  return machines
+end
+
+--- Machines shown with a run: those of its running jobs while it runs, every one it ran on (in
+--- stage order) once it has completed
+function M.run_machines(run, records)
+  if M.is_completed(run.status) then
+    return M.all_machines(records)
+  end
+  return M.running_machines(records)
 end
 
 -- The machine of a run when every job that got an agent ran on the same one, else nil

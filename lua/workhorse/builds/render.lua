@@ -44,21 +44,54 @@ local function duration_virt(record)
   return { { d, "WorkhorseBuildMeta" } }
 end
 
+-- Display width of virtual text chunks
+local function chunks_width(chunks)
+  local width = 0
+  for _, chunk in ipairs(chunks) do
+    width = width + vim.fn.strdisplaywidth(chunk[1])
+  end
+  return width
+end
+
 local MACHINE_ICON = "󰒋" -- nf-md-server
 
--- Machines (agents) as virtual text: "󰒋 agent-01, agent-02"; empty without any
-function M.machines(machines)
+-- Fewest columns a list of machines is cut down to (when it is longer)
+local MIN_MACHINES = 10
+
+-- Text of a list of machines: "󰒋 agent-01, agent-02"
+local function machines_text(machines)
+  return MACHINE_ICON .. " " .. table.concat(machines, ", ")
+end
+
+-- Machines (agents) as virtual text: "󰒋 agent-01, agent-02"; empty without any. `room`: the
+-- columns it may take (cut with an ellipsis to fit, but never below MIN_MACHINES)
+function M.machines(machines, room)
   if not machines or #machines == 0 then
     return {}
   end
-  return { { MACHINE_ICON .. " " .. table.concat(machines, ", "), "WorkhorseBuildMachine" } }
+  local text = machines_text(machines)
+  if room then
+    text = M.truncate(text, math.max(room, MIN_MACHINES))
+  end
+  return { { text, "WorkhorseBuildMachine" } }
+end
+
+-- Columns left to the machines of a line when the rest of it takes `free` columns less (what the
+-- left-aligned text leaves, minus the other virtual text): all they need when it fits, else what is
+-- free, but at least MIN_MACHINES (or all they need, when less). nil without machines
+local function machines_room(machines, free)
+  if not machines or #machines == 0 then
+    return nil
+  end
+  local wanted = vim.fn.strdisplaywidth(machines_text(machines))
+  return math.max(math.min(wanted, free), math.min(wanted, MIN_MACHINES))
 end
 
 -- Virtual text in the order every build screen uses: [machines] [duration] [status], two spaces
--- apart, empty parts left out
-local function in_order(machines, duration, status)
+-- apart, empty parts left out. `room`: the columns the machines may take (see M.machines)
+local function in_order(machines, duration, status, room)
   local chunks = {}
-  for _, part in ipairs({ M.machines(machines), duration or {}, status or {} }) do
+  for _, part in ipairs({ M.machines(machines, room), duration or {}, status or {} }) do
     if #part > 0 then
       if #chunks > 0 then
         table.insert(chunks, { "  " })
@@ -75,17 +108,20 @@ local function job_virt(job, machine)
   return #chunks > 0 and chunks or nil
 end
 
--- Right-aligned virtual text of a run line in the runs list: the machines its running jobs are on,
+-- Right-aligned virtual text of a run line in the runs list: the machines its running jobs are on
+-- (every machine it ran on, in stage order, once it completed),
 -- how long it has been running (or took), then its stage pips. Computed when drawn, so a running
--- run's time stays current
-function M.run_pips(run, pips, machines)
+-- run's time stays current. `room`: the columns the machines may take (see M.machines)
+function M.run_pips(run, pips, machines, room)
   local duration = builds_api.format_duration(run.start_time, run.finish_time)
-  return in_order(machines, duration ~= "" and { { duration, "WorkhorseBuildMeta" } } or nil, pips)
+  return in_order(machines, duration ~= "" and { { duration, "WorkhorseBuildMeta" } } or nil, pips, room)
 end
 
--- Status of a run as right-aligned virtual text: while it is running, the machines its running jobs
--- are on (opts.machines) and the elapsed time, then its icon, branch and queue date.
--- opts.branch = false leaves the branch out
+-- Status of a run as right-aligned virtual text: the machines (opts.machines: those of its running
+-- jobs, or every one it ran on once completed), while it is running the elapsed time, then its
+-- icon, branch and queue date.
+-- opts.branch = false leaves the branch out; opts.free: the columns the left-aligned text leaves
+-- free, which the machines are cut to (down to MIN_MACHINES) once the rest is drawn
 function M.run_status(run, opts)
   if not run then
     return { { "no runs", "WorkhorseBuildMeta" } }
@@ -97,11 +133,15 @@ function M.run_status(run, opts)
     table.insert(status, { " " .. short_branch(run.source_branch), "WorkhorseBuildBranch" })
   end
   table.insert(status, { " (" .. builds_api.format_date(run.queue_time or run.start_time) .. ")", "WorkhorseBuildDate" })
-  if builds_api.is_completed(run.status) then
-    return status
+  local elapsed = not builds_api.is_completed(run.status) and builds_api.format_duration(run.start_time, nil) or ""
+  local duration = elapsed ~= "" and { { elapsed, "WorkhorseBuildMeta" } } or nil
+  local room
+  if opts.free then
+    -- The other parts, plus the two spaces before them
+    local rest = chunks_width(in_order(nil, duration, status)) + 2
+    room = machines_room(opts.machines, opts.free - rest)
   end
-  local elapsed = builds_api.format_duration(run.start_time, nil)
-  return in_order(opts.machines, elapsed ~= "" and { { elapsed, "WorkhorseBuildMeta" } } or nil, status)
+  return in_order(opts.machines, duration, status, room)
 end
 
 -- Stage pips (one status icon per stage, dash-separated) for a run, as virtual text chunks,
@@ -148,15 +188,6 @@ function M.truncate(text, max)
 end
 local truncate = M.truncate
 
--- Display width of virtual text chunks
-local function chunks_width(chunks)
-  local width = 0
-  for _, chunk in ipairs(chunks) do
-    width = width + vim.fn.strdisplaywidth(chunk[1])
-  end
-  return width
-end
-
 -- Title of a run: the title of the commit it built (builds_api.commit_title), else its number
 local function run_title(run)
   return builds_api.commit_title(run) or ("#" .. (run.build_number or run.id))
@@ -180,17 +211,36 @@ end
 
 -- Line of a run in the runs list: its info, then as much of its title as fits before its duration
 -- and stage pips (`pips`, right-aligned; RIGHT_RESERVE columns are kept for them while unknown).
--- They win: the line never wraps, the title is cut or left out instead
-local function run_list_segments(run, width, pips, machines)
+-- They win: the line never wraps, the title is cut or left out instead. The machines before them
+-- (`machines`) take what the whole title leaves, cut to fit, but MIN_MACHINES columns at least:
+-- only those cut the title. Returns the segments and the right-aligned virtual text
+local function run_list_layout(run, width, pips, machines)
   local segments = run_info(run, 1)
-  local right = chunks_width(M.run_pips(run, pips, machines))
+  local right = chunks_width(M.run_pips(run, pips))
   local reserve = pips and (right + 1) or (RIGHT_RESERVE + right)
   local room = width - chunks_width(segments) - 2 - reserve
-  local title = truncate(run_title(run), room)
+  local title = run_title(run)
+  local gap = right > 0 and 2 or 0
+  local machine_room = machines_room(machines, room - vim.fn.strdisplaywidth(title) - 2 - gap)
+  if machine_room then
+    room = room - machine_room - gap
+  end
+  title = truncate(title, room)
   if title ~= "" then
     table.insert(segments, { "  " .. title, "WorkhorseBuildMessage" })
   end
-  return segments
+  return segments, M.run_pips(run, pips, machines, machine_room)
+end
+
+local function run_list_segments(run, width, pips, machines)
+  return (run_list_layout(run, width, pips, machines))
+end
+
+--- Right-aligned virtual text of a run line in the runs list drawn `width` columns wide: its
+--- machines (cut to leave its title room, see run_list_layout), duration and stage pips
+function M.run_list_virt(run, width, pips, machines)
+  local _, virt = run_list_layout(run, width, pips, machines)
+  return virt
 end
 
 -- Title line of the run header, under the run info: aligned with the branch, cut to fit `width`
@@ -565,7 +615,7 @@ function M.set_run_pips(bufnr, lnum, run, width, chunks, machines)
   if vim.api.nvim_buf_get_lines(bufnr, lnum - 1, lnum, false)[1] ~= view.lines[1] then
     M.replace(bufnr, view, lnum - 1, lnum)
   end
-  M.set_pips(bufnr, lnum, M.run_pips(run, chunks, machines))
+  M.set_pips(bufnr, lnum, M.run_list_virt(run, width, chunks, machines))
 end
 
 return M

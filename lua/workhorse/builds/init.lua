@@ -380,13 +380,14 @@ local function render_runs(bufnr)
   for lnum, item in pairs(state.items or {}) do
     if item.kind == "run" then
       local id = item.run.id
-      render.set_pips(bufnr, lnum, render.run_pips(item.run, ctx.pips[id], ctx.machines[id]))
+      render.set_pips(bufnr, lnum, render.run_list_virt(item.run, view_width(bufnr), ctx.pips[id], ctx.machines[id]))
     end
   end
 end
 
 -- Fill stage pips for each run, at most `max_concurrent` timelines in flight.
--- Pips are kept per run id in ctx.pips (the machines of the running jobs in ctx.machines), so
+-- Pips are kept per run id in ctx.pips (the machines of the running jobs, or of every job once the
+-- run completed, in ctx.machines), so
 -- re-renders (e.g. on resize) restore them.
 -- Completed runs come from the cache, so reloads only hit the API for running ones.
 local function load_pips(bufnr)
@@ -408,7 +409,7 @@ local function load_pips(bufnr)
         end
         if records then
           ctx.pips[run.id] = render.stage_pips(records)
-          ctx.machines[run.id] = builds_api.running_machines(records)
+          ctx.machines[run.id] = builds_api.run_machines(run, records)
           local lnum = run_line(state, run.id)
           if lnum then
             render.set_run_pips(bufnr, lnum, run, state.width or view_width(bufnr), ctx.pips[run.id],

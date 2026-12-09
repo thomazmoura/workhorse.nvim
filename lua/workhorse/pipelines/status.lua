@@ -1,6 +1,7 @@
 -- Status of the latest run of each pipeline in the pipelines list, as right-aligned virtual
--- text (while running, the machines its running jobs are on and the elapsed time, then the icon,
--- branch and queue date; the timeline is fetched along with each refresh of a running run). Only the pipelines
+-- text (the machines: while running, those its running jobs are on, then the elapsed time; once
+-- finished, every machine it ran on in stage order; then the icon, branch and queue date; the
+-- timeline is fetched along with each refresh of a running run, and once for a finished one). Only the pipelines
 -- shown in a window are fetched: off-screen lines and those inside a closed fold wait until
 -- they come into view. A pipeline is fetched again once its status is older than the running
 -- interval (latest run in progress) or the idle interval (finished); a tick every second
@@ -11,6 +12,7 @@ local builds_api = require("workhorse.api.builds")
 local config = require("workhorse.config")
 local render = require("workhorse.builds.render")
 local tree = require("workhorse.pipelines.tree")
+local header = require("workhorse.ui.header")
 
 local ns = vim.api.nvim_create_namespace("workhorse_pipelines_status")
 local uv = vim.uv or vim.loop
@@ -20,10 +22,11 @@ local TICK = 1000
 local BATCH = 50
 
 -- [definition_id] = { run (nil when it has no runs), fetched (uv.now()), failed (never fetched),
--- machines (of the running jobs, while the run runs) }, shared by every pipelines buffer and kept
+-- machines (of the running jobs while the run runs, of every job once it finished), final (the
+-- machines are those of the finished run) }, shared by every pipelines buffer and kept
 -- across reloads
 local statuses = {}
--- [bufnr] = { timer, fetching }
+-- [bufnr] = { timer, fetching, width (the statuses were drawn for) }
 local buffers = {}
 
 local function pipeline_id(line)
@@ -37,12 +40,16 @@ function M.render(bufnr)
     return
   end
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+  -- The machines are cut to what the pipeline's line leaves free (one column apart from it)
+  local width = header.width(bufnr)
+  buffers[bufnr].width = width
   for lnum, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
     local id = pipeline_id(line)
     local status = id and statuses[id]
     if status and not status.failed then
+      local free = width - vim.fn.strdisplaywidth(line) - 1
       vim.api.nvim_buf_set_extmark(bufnr, ns, lnum - 1, 0, {
-        virt_text = render.run_status(status.run, { machines = status.machines }),
+        virt_text = render.run_status(status.run, { machines = status.machines, free = free }),
         virt_text_pos = "right_align",
       })
     end
@@ -72,7 +79,8 @@ local function visible_ids(bufnr)
   return ids
 end
 
--- Fetch the timeline of a pipeline's running run, then draw the machines its running jobs are on
+-- Fetch the timeline of a pipeline's latest run, then draw its machines (of its running jobs, or
+-- of every job once it finished)
 local function load_machines(bufnr, id)
   local run = statuses[id] and statuses[id].run
   builds_api.get_timeline(run.id, function(records)
@@ -81,7 +89,8 @@ local function load_machines(bufnr, id)
     if not records or not status or status.run ~= run then
       return
     end
-    status.machines = builds_api.running_machines(records)
+    status.machines = builds_api.run_machines(run, records)
+    status.final = builds_api.is_completed(run.status)
     M.render(bufnr)
   end, { silent = true })
 end
@@ -101,6 +110,10 @@ local function tick(bufnr)
   local state = buffers[bufnr]
   if not state or state.fetching or not vim.api.nvim_buf_is_valid(bufnr) then
     return
+  end
+  -- Drawn again for a new window width (the machines are cut to fit it)
+  if state.width and header.width(bufnr) ~= state.width then
+    M.render(bufnr)
   end
   local now = uv.now()
   local due = {}
@@ -127,12 +140,17 @@ local function tick(bufnr)
           local previous = statuses[id]
           local run = latest[id]
           statuses[id] = { run = run, fetched = fetched }
-          if run and not builds_api.is_completed(run.status) then
-            -- The machines known for the same run stay shown until its timeline arrives
-            if previous and previous.run and previous.run.id == run.id then
+          if run then
+            -- The machines known for the same run stay shown until its timeline arrives; a finished
+            -- run's are fetched once
+            local same = previous and previous.run and previous.run.id == run.id
+            if same then
               statuses[id].machines = previous.machines
+              statuses[id].final = previous.final
             end
-            load_machines(bufnr, id)
+            if not (same and previous.final) then
+              load_machines(bufnr, id)
+            end
           end
         elseif statuses[id] then
           -- Failed: keep what is shown and try again after the interval
