@@ -281,6 +281,10 @@ vim.keymap.set("n", "<leader>w<M-b>", function()
   require("workhorse").repo_builds({ pick = true })
 end, { silent = true, desc = "Workhorse: Pick a pipeline of this repository" })
 
+vim.keymap.set("n", "<leader>w<M-B>", function()
+  require("workhorse").pick_build()
+end, { silent = true, desc = "Workhorse: Pick any pipeline" })
+
 vim.keymap.set("n", "<leader>w<C-b>", function()
   require("workhorse").resume_build()
 end, { silent = true, desc = "Workhorse: Resume last pipeline" })
