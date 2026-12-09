@@ -2,6 +2,15 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [a4fb8b3] - 2026-12-09
+
+### Added
+- Finished runs show every machine they ran on, stage by stage in pipeline order (build, then SQL deploy, then each app deploy), in the runs list and in the status of the pipelines list; a finished run's timeline is fetched once
+
+### Changed
+- The machines take only the room the left-aligned text leaves, cut with an ellipsis to fit but keeping 10 columns at least; the title of a run is cut only for those 10 columns
+- The author of a run is its requester's login (without the domain) instead of the display name; service identities keep their display name
+
 ## [e1b0931] - 2026-12-09
 
 ### Changed
