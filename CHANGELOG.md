@@ -2,6 +2,11 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [765bf02] - 2026-12-08
+
+### Changed
+- `<CR>` on the pipeline name (first line) of the runs list opens the pipelines list with the cursor on that pipeline, its folders unfolded; when the list is still loading, the cursor goes there once the pipelines show
+
 ## [a61df1e] - 2026-12-08
 
 ### Added
