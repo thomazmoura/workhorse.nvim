@@ -2,6 +2,11 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [e1b0931] - 2026-12-09
+
+### Changed
+- The `<M-/>` search of the agent pools screen also matches the custom capabilities of each agent (listed in brackets), so typing a capability's name filters the agents that have it
+
 ## [e56d70a] - 2026-12-09
 
 ### Added
