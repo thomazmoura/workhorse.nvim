@@ -146,6 +146,11 @@ repository and identity caches are locksmith caches of the `workhorse` namespace
 - plenary.nvim is a required dependency for HTTP client
 - Telescope is optional but recommended for query picker
 
+## Options
+
+- Every option of `setup()` is annotated in `lua/workhorse/config.lua` (`---@class workhorse.Config` and the classes and aliases above `defaults`): a new option gets its `---@field` (with `?`, a type and a description; an alias with `---| "value" # description` lines for an option taking only some values), then `:Steward sync workhorse` (steward.nvim, with this checkout on the runtimepath) updates `steward/schemas/workhorse.schema.json`. Its `x-steward` parts (completion, inline lists) are written by hand and kept by the sync.
+- `lua/steward/forms/workhorse.lua` is steward.nvim's form of the options (`:Steward workhorse`): nothing in it runs without steward.
+
 ## Commit Guidelines
 
 - **Do not mention Claude Code in commit messages** - Keep commit messages focused on the changes themselves

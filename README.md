@@ -270,6 +270,21 @@ require("workhorse").setup({
 })
 ```
 
+The options are annotated for lua-language-server (`workhorse.Config` in
+`lua/workhorse/config.lua`), so it completes and documents them in a `setup({ ... })` call. In a
+lazy.nvim spec, put `---@type workhorse.Config` above `opts = { ... }` for the same.
+
+### Editing the options with steward.nvim
+
+With [steward.nvim](https://github.com/thomazmoura/steward.nvim) installed, `:Steward workhorse`
+shows the options your config sets as text, edited like workhorse's own screens. Every option has
+its description, its values (`grouping_mode: state | board_column`), its default, and completion
+(highlight groups for the colours, your work item types and states for their maps). Saving writes
+them back into the `setup({ ... })` call or the lazy.nvim `opts` table they came from, changing
+only what was edited. Comments and Lua expressions in it stay. The screen is described by
+`lua/steward/forms/workhorse.lua` and `steward/schemas/workhorse.schema.json`, which does nothing
+without steward.
+
 ### Board Column Mode
 
 To display work items grouped by Kanban board columns (instead of workflow states) with Stack Rank ordering:

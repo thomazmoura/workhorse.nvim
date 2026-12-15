@@ -1,5 +1,161 @@
 local M = {}
 
+-- The options of setup(), annotated for lua-language-server (completion and hover in a
+-- setup({ ... }) call, or in a lazy.nvim spec's opts under ---@type workhorse.Config) and for
+-- steward.nvim's Workhorse settings screen, whose schema :Steward sync workhorse makes from these
+-- annotations and the defaults below. A new option is annotated here.
+
+---@alias workhorse.GroupingMode
+---| "state" # Sections by state
+---| "board_column" # Sections by the board's columns (needs team)
+
+---@alias workhorse.ColumnSorting
+---| "stack_rank" # The board's order
+---| "closed_date_desc" # Most recently closed first
+---| "closed_date_asc" # Least recently closed first
+
+---@alias workhorse.LiveMode
+---| "streaming" # Follows the running step, its lines pushed as they are written
+---| "completed" # Follows the latest step with an uploaded log
+---| "off" # No live watching
+---| true # The same as "streaming"
+---| false # The same as "off"
+
+---@alias workhorse.FormLayout
+---| "float" # A centered popup
+---| "full" # In place of the current buffer
+
+---@alias workhorse.PipelinesTab
+---| "recent" # The Recent tab
+---| "all" # The tree of every pipeline
+
+---@alias workhorse.PrTab
+---| "overview" # The Overview tab
+---| "changes" # The Changes tab
+
+---@alias workhorse.MergeStrategy
+---| "noFastForward" # A merge commit
+---| "squash" # One commit
+---| "rebase" # Rebased, fast-forwarded
+---| "rebaseMerge" # Rebased, with a merge commit
+
+---@class workhorse.TypeDisplay
+---@field text? string How the type is shown (text or an icon)
+---@field color? string Highlight group of the type
+
+---@class workhorse.TreeGuides
+---@field branch? string An item followed by a sibling
+---@field last? string The last child of its parent
+---@field vertical? string An ancestor still has siblings below
+
+---@class workhorse.CacheConfig
+---@field enabled? boolean Cache the API's answers
+---@field ttl? integer How long an answer is kept (seconds)
+
+---@class workhorse.RunFormFields
+---@field environment? string[] Names of the fields completed with the project's environments
+---@field environment_tags? string[] Names of the fields completed with the tags of the paired environment's resources
+---@field agent? string[] Names of the fields completed with the agents of the saved agent pool
+
+---@class workhorse.RunFormConfig
+---@field layout? workhorse.FormLayout Where the "Run new build" form opens
+---@field width? number Width: a fraction of the editor (<= 1) or columns
+---@field height? number Height: a fraction of the editor (<= 1) or lines
+---@field border? string Border of the float ("rounded", "single", "none", ...)
+--- Parameters and variables with special completion, by kind: names matched ignoring case,
+--- exactly or as a suffix ("environment_name" also matches "sql_environment_name").
+---@field fields? workhorse.RunFormFields
+
+---@class workhorse.BuildsConfig
+---@field top? integer Runs listed per pipeline
+---@field load_more? integer Count prefilled in the runs list's "Load more builds..." input
+---@field refresh_interval? integer Auto-refresh interval (ms) while a run is in progress
+---@field live_interval? integer Refresh interval (ms) while live watching
+--- Live watching mode a running build opens in, until a mode is picked (<leader>wu, :Workhorse
+--- live): the picked mode is saved and used from then on.
+---@field live_on_running? workhorse.LiveMode
+---@field strip_timestamps? boolean Hide the ISO timestamp prefix of log lines
+---@field max_concurrent? integer Parallel timeline requests when filling stage icons
+---@field run_form? workhorse.RunFormConfig The "Run new build" form
+
+---@class workhorse.PipelinesConfig
+---@field default_tab? workhorse.PipelinesTab Tab the pipelines screen opens on
+---@field recent_top? integer Pipelines listed per page of the Recent tab
+---@field status? boolean Show the status of the latest run of each visible pipeline
+---@field status_running_interval? integer Refresh interval (ms) of a pipeline whose latest run is in progress
+---@field status_idle_interval? integer Refresh interval (ms) of a pipeline whose latest run is finished
+
+---@class workhorse.PrsConfig
+---@field top? integer Pull requests loaded per page of the list
+---@field default_tab? workhorse.PrTab Tab a pull request opens on
+---@field max_concurrent? integer Parallel requests: diff files, and the status slots of the list
+---@field diff_context? integer Unchanged lines shown around each change
+---@field max_diff_bytes? integer Larger files are not diffed
+---@field max_highlight_lines? integer Larger files are diffed without syntax colors
+---@field refresh_interval? integer Auto-refresh (ms) of an open pull request while shown; 0 turns it off
+---@field merge_strategy? workhorse.MergeStrategy Merge strategy offered first when completing a pull request
+---@field delete_source_branch? boolean Delete the source branch when completing
+---@field transition_work_items? boolean Transition the linked work items when completing
+--- Saved query (id) whose work items complete the Work Items section of a pull request; nil uses
+--- the last query opened (the one :Workhorse resume reopens).
+---@field work_items_query? string
+
+---@class workhorse.AgentPoolsConfig
+--- Pool (name or id) the agent pools screen always opens on; nil: the pool picked last.
+---@field default? string|integer
+
+---@class workhorse.AttachmentsConfig
+--- Folders a new line of the Attachments section completes from (not their subfolders), newest
+--- first; nil: paperboy.nvim's compose.attachment_dirs, else $PAPERBOY_ATTACHMENT_DIRS.
+---@field dirs? string[]
+
+---@class workhorse.LualineConfig
+---@field refresh_interval? integer Refresh interval (ms) of the lualine component
+
+---@class workhorse.Config
+--- The Azure DevOps organization's URL (https://dev.azure.com/org); nil: $AZURE_DEVOPS_URL.
+--- The PAT is not an option: it is only ever read from workhorse/pat in the locksmith store.
+---@field server_url? string
+---@field project? string The project's name (required)
+---@field team? string The team's name (required by the board_column grouping)
+---@field grouping_mode? workhorse.GroupingMode How the work items are grouped
+---@field default_board? string Board whose columns are used (Stories, Epics, Features, ...)
+---@field default_work_item_type? string Type of a new work item
+---@field work_item_type_hierarchy? string[] The work item types, from the top of the tree down
+---@field default_area_path? string Area path of a new work item
+---@field default_iteration_path? string Iteration path of a new work item
+---@field deleted_state? string State a deleted work item is moved to (soft delete)
+---@field hide_deleted_state? boolean Hide the work items in the deleted state
+---@field default_new_state? string State of a new work item (board_column grouping)
+---@field available_states? table<string, string[]> The states of each work item type
+---@field state_colors? table<string, string> Highlight group of each state's header
+---@field column_colors? table<string, string> Highlight group of each board column's header (board_column grouping)
+--- Board columns shown first, in this order; the board's other columns follow in its order
+--- (board_column grouping).
+---@field column_order? string[]
+---@field column_boards? string[] Boards whose columns are merged (board_column grouping)
+--- Sorting of each board column (board_column grouping): default for the columns not listed.
+---@field column_sorting? table<string, workhorse.ColumnSorting>
+---@field work_item_type_display? table<string, workhorse.TypeDisplay> How each work item type is shown
+--- Title colors by tag, per work item type: type -> tag -> highlight group (the first matching
+--- tag wins).
+---@field tag_title_colors? table<string, table<string, string>>
+--- Decorations of each work item type's title: highlight groups composed with its color
+--- (WorkhorseBold, WorkhorseItalic, WorkhorseUnderline, ...).
+---@field work_item_type_decorations? table<string, string[]>
+---@field tree_guides? workhorse.TreeGuides Tree guides drawn over the indentation of the tree buffers
+---@field tree_indent_hl? string Highlight group of the tree guides
+---@field fold_inactive_states? string[] States not counted as active in a folded work item's summary
+---@field debug? boolean Verbose logging
+---@field cache? workhorse.CacheConfig Cache of the API's answers
+---@field builds? workhorse.BuildsConfig Build (pipeline) views
+---@field pipelines? workhorse.PipelinesConfig Pipelines list (:Workhorse pipelines list)
+---@field prs? workhorse.PrsConfig Pull requests (:Workhorse PRs)
+---@field agent_pools? workhorse.AgentPoolsConfig Agent pools screen (:Workhorse agents)
+---@field attachments? workhorse.AttachmentsConfig Attachments section of the work item details
+---@field lualine? workhorse.LualineConfig Lualine integration
+
+---@type workhorse.Config
 local defaults = {
   -- Server configuration (falls back to env vars)
   server_url = nil,
@@ -202,6 +358,7 @@ local defaults = {
 
 local config = vim.deepcopy(defaults)
 
+---@param opts? workhorse.Config
 function M.setup(opts)
   config = vim.tbl_deep_extend("force", defaults, opts or {})
 
@@ -254,6 +411,7 @@ function M.is_valid()
   return config.server_url ~= nil and config.project ~= nil
 end
 
+---@return workhorse.Config
 function M.get()
   return config
 end

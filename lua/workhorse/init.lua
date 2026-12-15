@@ -15,6 +15,7 @@ local function check_config()
 end
 
 -- Setup the plugin
+---@param opts? workhorse.Config The options (see lua/workhorse/config.lua)
 function M.setup(opts)
   config.setup(opts)
 

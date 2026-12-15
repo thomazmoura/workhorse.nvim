@@ -1,0 +1,523 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workhorse settings",
+  "type": "object",
+  "properties": {
+    "server_url": {
+      "description": "The Azure DevOps organization's URL (https://dev.azure.com/org); nil: $AZURE_DEVOPS_URL. The PAT is not an option: it is only ever read from workhorse/pat in the locksmith store.",
+      "type": "string"
+    },
+    "project": { "description": "The project's name (required)", "type": "string" },
+    "team": {
+      "description": "The team's name (required by the board_column grouping)",
+      "type": "string"
+    },
+    "grouping_mode": {
+      "description": "How the work items are grouped",
+      "type": "string",
+      "enum": ["state", "board_column"],
+      "enumDescriptions": ["Sections by state", "Sections by the board's columns (needs team)"],
+      "default": "state"
+    },
+    "default_board": {
+      "description": "Board whose columns are used (Stories, Epics, Features, ...)",
+      "type": "string",
+      "default": "Stories"
+    },
+    "default_work_item_type": {
+      "description": "Type of a new work item",
+      "type": "string",
+      "default": "User Story",
+      "x-steward": { "choices": ["work_item_types"] }
+    },
+    "work_item_type_hierarchy": {
+      "description": "The work item types, from the top of the tree down",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "x-steward": { "choices": ["work_item_types"] }
+      },
+      "default": ["Epic", "Feature", "User Story", "Task"],
+      "x-steward": { "layout": "inline" }
+    },
+    "default_area_path": { "description": "Area path of a new work item", "type": "string" },
+    "default_iteration_path": {
+      "description": "Iteration path of a new work item",
+      "type": "string"
+    },
+    "deleted_state": {
+      "description": "State a deleted work item is moved to (soft delete)",
+      "type": "string",
+      "default": "Removed",
+      "x-steward": { "choices": ["states"] }
+    },
+    "hide_deleted_state": {
+      "description": "Hide the work items in the deleted state",
+      "type": "boolean",
+      "default": false
+    },
+    "default_new_state": {
+      "description": "State of a new work item (board_column grouping)",
+      "type": "string",
+      "default": "New",
+      "x-steward": { "choices": ["states"] }
+    },
+    "available_states": {
+      "description": "The states of each work item type",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-steward": { "choices": ["states"] }
+        },
+        "x-steward": { "layout": "inline" }
+      },
+      "default": {
+        "Epic": ["New", "Active", "Resolved", "Closed", "Removed"],
+        "Feature": ["New", "Active", "Resolved", "Closed", "Removed"],
+        "User Story": ["New", "Active", "Resolved", "Closed", "Removed"],
+        "Bug": ["New", "Active", "Resolved", "Closed"],
+        "Task": ["New", "Active", "Closed"]
+      },
+      "x-steward": { "keys": ["work_item_types"] }
+    },
+    "state_colors": {
+      "description": "Highlight group of each state's header",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "x-steward": { "choices": ["highlight_groups"] }
+      },
+      "default": {
+        "New": "WorkhorseStateNew",
+        "Active": "WorkhorseStateActive",
+        "Resolved": "WorkhorseStateResolved",
+        "Closed": "WorkhorseStateClosed",
+        "Removed": "WorkhorseStateRemoved"
+      },
+      "x-steward": { "keys": ["states"] }
+    },
+    "column_colors": {
+      "description": "Highlight group of each board column's header (board_column grouping)",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "x-steward": { "choices": ["highlight_groups"] }
+      },
+      "default": {}
+    },
+    "column_order": {
+      "description": "Board columns shown first, in this order; the board's other columns follow in its order (board_column grouping).",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": {}
+    },
+    "column_boards": {
+      "description": "Boards whose columns are merged (board_column grouping)",
+      "type": "array",
+      "items": { "type": "string", "examples": ["Stories", "Features", "Epics"] },
+      "default": ["Stories", "Features", "Epics"],
+      "x-steward": { "layout": "inline" }
+    },
+    "column_sorting": {
+      "description": "Sorting of each board column (board_column grouping): default for the columns not listed.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["stack_rank", "closed_date_desc", "closed_date_asc"],
+        "enumDescriptions": [
+          "The board's order",
+          "Most recently closed first",
+          "Least recently closed first"
+        ]
+      },
+      "default": { "default": "stack_rank" }
+    },
+    "work_item_type_display": {
+      "description": "How each work item type is shown",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "text": { "description": "How the type is shown (text or an icon)", "type": "string" },
+          "color": {
+            "description": "Highlight group of the type",
+            "type": "string",
+            "x-steward": { "choices": ["highlight_groups"] }
+          }
+        }
+      },
+      "default": {
+        "Epic": { "text": "[Epic]", "color": "WorkhorseTypeEpic" },
+        "Feature": { "text": "[Feature]", "color": "WorkhorseTypeFeature" },
+        "User Story": { "text": "[Story]", "color": "WorkhorseTypeUserStory" },
+        "Bug": { "text": "[Bug]", "color": "WorkhorseTypeBug" },
+        "Task": { "text": "[Task]", "color": "WorkhorseTypeTask" }
+      },
+      "x-steward": { "keys": ["work_item_types"] }
+    },
+    "tag_title_colors": {
+      "description": "Title colors by tag, per work item type: type -> tag -> highlight group (the first matching tag wins).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "x-steward": { "choices": ["highlight_groups"] }
+        }
+      },
+      "default": {},
+      "x-steward": { "keys": ["work_item_types"] }
+    },
+    "work_item_type_decorations": {
+      "description": "Decorations of each work item type's title: highlight groups composed with its color (WorkhorseBold, WorkhorseItalic, WorkhorseUnderline, ...).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-steward": { "choices": ["highlight_groups"] },
+          "examples": ["WorkhorseBold", "WorkhorseItalic", "WorkhorseUnderline"]
+        },
+        "x-steward": { "layout": "inline" }
+      },
+      "default": {},
+      "x-steward": { "keys": ["work_item_types"] }
+    },
+    "tree_guides": {
+      "description": "Tree guides drawn over the indentation of the tree buffers",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "An item followed by a sibling",
+          "type": "string",
+          "default": "├─ "
+        },
+        "last": {
+          "description": "The last child of its parent",
+          "type": "string",
+          "default": "└─ "
+        },
+        "vertical": {
+          "description": "An ancestor still has siblings below",
+          "type": "string",
+          "default": "│  "
+        }
+      },
+      "default": { "branch": "├─ ", "last": "└─ ", "vertical": "│  " }
+    },
+    "tree_indent_hl": {
+      "description": "Highlight group of the tree guides",
+      "type": "string",
+      "default": "LspCodeLens",
+      "x-steward": { "choices": ["highlight_groups"] }
+    },
+    "fold_inactive_states": {
+      "description": "States not counted as active in a folded work item's summary",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "x-steward": { "choices": ["states"] }
+      },
+      "default": ["Closed", "Removed", "Done"],
+      "x-steward": { "layout": "inline" }
+    },
+    "debug": { "description": "Verbose logging", "type": "boolean", "default": false },
+    "cache": {
+      "description": "Cache of the API's answers",
+      "type": "object",
+      "properties": {
+        "enabled": { "description": "Cache the API's answers", "type": "boolean", "default": true },
+        "ttl": {
+          "description": "How long an answer is kept (seconds)",
+          "type": "integer",
+          "default": 300
+        }
+      },
+      "default": { "enabled": true, "ttl": 300 }
+    },
+    "builds": {
+      "description": "Build (pipeline) views",
+      "type": "object",
+      "properties": {
+        "top": { "description": "Runs listed per pipeline", "type": "integer", "default": 30 },
+        "load_more": {
+          "description": "Count prefilled in the runs list's \"Load more builds...\" input",
+          "type": "integer",
+          "default": 30
+        },
+        "refresh_interval": {
+          "description": "Auto-refresh interval (ms) while a run is in progress",
+          "type": "integer",
+          "default": 5000
+        },
+        "live_interval": {
+          "description": "Refresh interval (ms) while live watching",
+          "type": "integer",
+          "default": 5000
+        },
+        "live_on_running": {
+          "description": "Live watching mode a running build opens in, until a mode is picked (<leader>wu, :Workhorse live): the picked mode is saved and used from then on.",
+          "type": ["string", "boolean"],
+          "enum": ["streaming", "completed", "off", true, false],
+          "enumDescriptions": [
+            "Follows the running step, its lines pushed as they are written",
+            "Follows the latest step with an uploaded log",
+            "No live watching",
+            "The same as \"streaming\"",
+            "The same as \"off\""
+          ],
+          "default": "streaming"
+        },
+        "strip_timestamps": {
+          "description": "Hide the ISO timestamp prefix of log lines",
+          "type": "boolean",
+          "default": true
+        },
+        "max_concurrent": {
+          "description": "Parallel timeline requests when filling stage icons",
+          "type": "integer",
+          "default": 4
+        },
+        "run_form": {
+          "description": "The \"Run new build\" form",
+          "type": "object",
+          "properties": {
+            "layout": {
+              "description": "Where the \"Run new build\" form opens",
+              "type": "string",
+              "enum": ["float", "full"],
+              "enumDescriptions": ["A centered popup", "In place of the current buffer"],
+              "default": "float"
+            },
+            "width": {
+              "description": "Width: a fraction of the editor (<= 1) or columns",
+              "type": "number",
+              "default": 0.8
+            },
+            "height": {
+              "description": "Height: a fraction of the editor (<= 1) or lines",
+              "type": "number",
+              "default": 0.8
+            },
+            "border": {
+              "description": "Border of the float (\"rounded\", \"single\", \"none\", ...)",
+              "type": "string",
+              "default": "rounded",
+              "examples": ["rounded", "single", "double", "solid", "shadow", "none"]
+            },
+            "fields": {
+              "description": "Parameters and variables with special completion, by kind: names matched ignoring case, exactly or as a suffix (\"environment_name\" also matches \"sql_environment_name\").",
+              "type": "object",
+              "properties": {
+                "environment": {
+                  "description": "Names of the fields completed with the project's environments",
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["environment_name"],
+                  "x-steward": { "layout": "inline" }
+                },
+                "environment_tags": {
+                  "description": "Names of the fields completed with the tags of the paired environment's resources",
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["environment_tags"],
+                  "x-steward": { "layout": "inline" }
+                },
+                "agent": {
+                  "description": "Names of the fields completed with the agents of the saved agent pool",
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["agent_name"],
+                  "x-steward": { "layout": "inline" }
+                }
+              },
+              "default": {
+                "environment": ["environment_name"],
+                "environment_tags": ["environment_tags"],
+                "agent": ["agent_name"]
+              }
+            }
+          },
+          "default": {
+            "layout": "float",
+            "width": 0.8,
+            "height": 0.8,
+            "border": "rounded",
+            "fields": {
+              "environment": ["environment_name"],
+              "environment_tags": ["environment_tags"],
+              "agent": ["agent_name"]
+            }
+          }
+        }
+      },
+      "default": {
+        "top": 30,
+        "load_more": 30,
+        "refresh_interval": 5000,
+        "live_interval": 5000,
+        "live_on_running": "streaming",
+        "strip_timestamps": true,
+        "max_concurrent": 4,
+        "run_form": {
+          "layout": "float",
+          "width": 0.8,
+          "height": 0.8,
+          "border": "rounded",
+          "fields": {
+            "environment": ["environment_name"],
+            "environment_tags": ["environment_tags"],
+            "agent": ["agent_name"]
+          }
+        }
+      }
+    },
+    "pipelines": {
+      "description": "Pipelines list (:Workhorse pipelines list)",
+      "type": "object",
+      "properties": {
+        "default_tab": {
+          "description": "Tab the pipelines screen opens on",
+          "type": "string",
+          "enum": ["recent", "all"],
+          "enumDescriptions": ["The Recent tab", "The tree of every pipeline"],
+          "default": "all"
+        },
+        "recent_top": {
+          "description": "Pipelines listed per page of the Recent tab",
+          "type": "integer",
+          "default": 40
+        },
+        "status": {
+          "description": "Show the status of the latest run of each visible pipeline",
+          "type": "boolean",
+          "default": true
+        },
+        "status_running_interval": {
+          "description": "Refresh interval (ms) of a pipeline whose latest run is in progress",
+          "type": "integer",
+          "default": 5000
+        },
+        "status_idle_interval": {
+          "description": "Refresh interval (ms) of a pipeline whose latest run is finished",
+          "type": "integer",
+          "default": 60000
+        }
+      },
+      "default": {
+        "default_tab": "all",
+        "recent_top": 40,
+        "status": true,
+        "status_running_interval": 5000,
+        "status_idle_interval": 60000
+      }
+    },
+    "prs": {
+      "description": "Pull requests (:Workhorse PRs)",
+      "type": "object",
+      "properties": {
+        "top": {
+          "description": "Pull requests loaded per page of the list",
+          "type": "integer",
+          "default": 20
+        },
+        "default_tab": {
+          "description": "Tab a pull request opens on",
+          "type": "string",
+          "enum": ["overview", "changes"],
+          "enumDescriptions": ["The Overview tab", "The Changes tab"],
+          "default": "overview"
+        },
+        "max_concurrent": {
+          "description": "Parallel requests: diff files, and the status slots of the list",
+          "type": "integer",
+          "default": 4
+        },
+        "diff_context": {
+          "description": "Unchanged lines shown around each change",
+          "type": "integer",
+          "default": 3
+        },
+        "max_diff_bytes": {
+          "description": "Larger files are not diffed",
+          "type": "integer",
+          "default": 1000000
+        },
+        "max_highlight_lines": {
+          "description": "Larger files are diffed without syntax colors",
+          "type": "integer",
+          "default": 5000
+        },
+        "refresh_interval": {
+          "description": "Auto-refresh (ms) of an open pull request while shown; 0 turns it off",
+          "type": "integer",
+          "default": 15000
+        },
+        "merge_strategy": {
+          "description": "Merge strategy offered first when completing a pull request",
+          "type": "string",
+          "enum": ["noFastForward", "squash", "rebase", "rebaseMerge"],
+          "enumDescriptions": [
+            "A merge commit",
+            "One commit",
+            "Rebased, fast-forwarded",
+            "Rebased, with a merge commit"
+          ],
+          "default": "noFastForward"
+        },
+        "delete_source_branch": {
+          "description": "Delete the source branch when completing",
+          "type": "boolean",
+          "default": true
+        },
+        "transition_work_items": {
+          "description": "Transition the linked work items when completing",
+          "type": "boolean",
+          "default": false
+        },
+        "work_items_query": {
+          "description": "Saved query (id) whose work items complete the Work Items section of a pull request; nil uses the last query opened (the one :Workhorse resume reopens).",
+          "type": "string"
+        }
+      }
+    },
+    "agent_pools": {
+      "description": "Agent pools screen (:Workhorse agents)",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Pool (name or id) the agent pools screen always opens on; nil: the pool picked last.",
+          "type": ["string", "integer"]
+        }
+      }
+    },
+    "attachments": {
+      "description": "Attachments section of the work item details",
+      "type": "object",
+      "properties": {
+        "dirs": {
+          "description": "Folders a new line of the Attachments section completes from (not their subfolders), newest first; nil: paperboy.nvim's compose.attachment_dirs, else $PAPERBOY_ATTACHMENT_DIRS.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-steward": { "choices": ["folders"] }
+          }
+        }
+      }
+    },
+    "lualine": {
+      "description": "Lualine integration",
+      "type": "object",
+      "properties": {
+        "refresh_interval": {
+          "description": "Refresh interval (ms) of the lualine component",
+          "type": "integer",
+          "default": 60000
+        }
+      },
+      "default": { "refresh_interval": 60000 }
+    }
+  }
+}
