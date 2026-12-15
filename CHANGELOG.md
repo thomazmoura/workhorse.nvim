@@ -2,6 +2,21 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [9ae5e63] - 2026-12-15
+
+### Added
+- The runs list shows a "Load more builds..." line at its end when older runs may be left out: `<CR>` asks how many (prefilled with `builds.load_more`) and fetches the list that much larger
+
+## [2726011] - 2026-12-15
+
+### Added
+- The "Run new build" form previews where the run will go, in virtual lines below the Branch line: the machines of the environment that have every tag typed (unknown tags and filters without a match are flagged), and the status of the agent of an agent field. It is not updated in insert mode, only on leaving it
+- `builds.run_form.fields` sets the parameter and variable names of the special completions (`environment`, `environment_tags`, `agent`), matched ignoring case, exactly or as a suffix
+
+### Changed
+- A tags field filters the environment field of the same prefix, else the nearest one above it
+- The build forms redraw their decorations when the window is resized
+
 ## [a4fb8b3] - 2026-12-09
 
 ### Added
