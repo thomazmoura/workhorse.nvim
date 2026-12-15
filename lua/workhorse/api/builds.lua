@@ -226,13 +226,16 @@ function M.recent_builds(max_time, top, callback, opts)
   })
 end
 
--- List the most recent runs of a definition
-function M.list_runs(definition_id, callback)
-  local top = config.get().builds.top
+-- List the most recent runs of a definition: opts.top of them (default builds.top); opts.silent
+-- suppresses error notifications
+function M.list_runs(definition_id, callback, opts)
+  opts = opts or {}
+  local top = opts.top or config.get().builds.top
   local path = project_path(
     "builds?definitions=" .. definition_id .. "&$top=" .. top .. "&queryOrder=queueTimeDescending&api-version=7.1"
   )
   client.get(path, {
+    silent = opts.silent,
     on_success = function(data)
       local runs = {}
       for _, b in ipairs(data and data.value or {}) do
@@ -574,19 +577,23 @@ function M.delete_definition(definition_id, callback)
 end
 
 -- Deployment environments of the project with the tags of their resources (VMs):
--- callback({ { name, tags = { "WEB", ... } } }) sorted by name, environments sharing a
--- name merged
+-- callback({ { name, tags = { "WEB", ... }, resources = { { name, tags } } } }) sorted by name
+-- (resources too), environments sharing a name merged
 function M.list_environments(callback)
   local base = "/" .. config.get().project .. "/_apis/distributedtask/environments"
   client.get(base .. "?$top=1000&api-version=7.1-preview.1", {
     silent = true,
     on_success = function(data)
       local envs = data and data.value or {}
-      local by_name, pending = {}, #envs
+      local by_name, resources_of, pending = {}, {}, #envs
       local function done()
         local result = {}
         for name, tags in pairs(by_name) do
-          table.insert(result, { name = name, tags = sort_ci(vim.tbl_keys(tags)) })
+          local resources = resources_of[name]
+          table.sort(resources, function(a, b)
+            return a.name:lower() < b.name:lower()
+          end)
+          table.insert(result, { name = name, tags = sort_ci(vim.tbl_keys(tags)), resources = resources })
         end
         table.sort(result, function(a, b)
           return a.name:lower() < b.name:lower()
@@ -598,13 +605,18 @@ function M.list_environments(callback)
       end
       for _, env in ipairs(envs) do
         by_name[env.name] = by_name[env.name] or {}
+        resources_of[env.name] = resources_of[env.name] or {}
         -- One request per environment: the list does not include the resources
         client.get(base .. "/" .. env.id .. "?expands=resourceReferences&api-version=7.1-preview.1", {
           silent = true,
           on_success = function(detail)
             for _, resource in ipairs(detail and detail.resources or {}) do
-              for _, tag in ipairs(resource.tags or {}) do
+              local tags = type(resource.tags) == "table" and resource.tags or {}
+              for _, tag in ipairs(tags) do
                 by_name[env.name][tag] = true
+              end
+              if type(resource.name) == "string" then
+                table.insert(resources_of[env.name], { name = resource.name, tags = tags })
               end
             end
             pending = pending - 1

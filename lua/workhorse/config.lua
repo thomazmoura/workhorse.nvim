@@ -123,6 +123,7 @@ local defaults = {
   -- Build (pipeline) views
   builds = {
     top = 30, -- number of runs listed per pipeline
+    load_more = 30, -- count prefilled in the input of the runs list's "Load more builds..." line
     refresh_interval = 5000, -- auto-refresh interval (ms) while a run is in progress
     live_interval = 5000, -- refresh interval (ms) while live watching (follows the latest step's log)
     -- Live watching mode a running build opens in (or a run just queued): "streaming" (follows the
@@ -139,6 +140,14 @@ local defaults = {
       width = 0.8, -- fraction of the editor (<= 1) or columns
       height = 0.8, -- fraction of the editor (<= 1) or lines
       border = "rounded",
+      -- Parameters and variables with special completion, by kind: names matched ignoring case,
+      -- exactly or as a suffix ("environment_name" also matches "sql_environment_name"). A tags
+      -- field pairs with the environment field of the same prefix, else the nearest one above it
+      fields = {
+        environment = { "environment_name" }, -- names of the project's environments
+        environment_tags = { "environment_tags" }, -- tags of the paired environment's resources
+        agent = { "agent_name" }, -- agents of the saved agent pool
+      },
     },
   },
 

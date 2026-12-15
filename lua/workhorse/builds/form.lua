@@ -247,6 +247,16 @@ function M.create(spec, form, name, lines)
       vim.bo[bufnr].modified = false
     end,
   })
+  -- Decorations may hold off while typing (e.g. the "Runs on" preview): catch up on leaving
+  vim.api.nvim_create_autocmd("InsertLeave", {
+    group = group,
+    buffer = bufnr,
+    callback = function()
+      if forms[bufnr] then
+        spec.decorate(bufnr)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
     group = group,
     buffer = bufnr,
@@ -278,6 +288,18 @@ function M.create(spec, form, name, lines)
         if is_float(win) then
           vim.api.nvim_win_set_config(win, float_config(spec.title))
         end
+      end
+      if forms[bufnr] then
+        spec.decorate(bufnr)
+      end
+    end,
+  })
+  -- Decorations may depend on the window width (e.g. wrapped virtual lines)
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = group,
+    callback = function()
+      if forms[bufnr] and vim.tbl_contains(vim.v.event.windows or {}, vim.fn.bufwinid(bufnr)) then
+        spec.decorate(bufnr)
       end
     end,
   })

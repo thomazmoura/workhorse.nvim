@@ -7,6 +7,7 @@
 local M = {}
 
 local builds_api = require("workhorse.api.builds")
+local config = require("workhorse.config")
 local yaml = require("workhorse.builds.yaml")
 local forms = require("workhorse.builds.form")
 
@@ -106,23 +107,84 @@ local function variable_by_name(form, name)
   end
 end
 
--- Deployment environment fields, by name: "<prefix>environment_name" picks an environment,
--- "<prefix>environment_tags" filters its VMs by tag (e.g. sql_environment_name/_tags)
-local function env_field(name)
-  local prefix = name:match("^(.-)environment_name$")
-  if prefix then
-    return "name", prefix
+-- Special fields ----------------------------------------------------------------
+
+-- Kinds of fields with special completion (builds.run_form.fields): "environment" picks a
+-- deployment environment, "environment_tags" filters its resources (VMs) by tag, "agent" picks
+-- an agent of the saved pool (the default one of the agent pools screen, else the one picked
+-- last there)
+local KINDS = { "environment", "environment_tags", "agent" }
+
+-- Kind and prefix of a field, by name: a configured name, ignoring case, equal to it or ending
+-- it ("environment_name" matches "sql_environment_name", prefix "sql_"); the longest match wins
+local function field_kind(name)
+  local fields = config.get().builds.run_form.fields or {}
+  local lower = name:lower()
+  local kind, length
+  for _, k in ipairs(KINDS) do
+    for _, entry in ipairs(fields[k] or {}) do
+      entry = tostring(entry):lower()
+      if entry ~= "" and lower:sub(-#entry) == entry and (not length or #entry > length) then
+        kind, length = k, #entry
+      end
+    end
   end
-  prefix = name:match("^(.-)environment_tags$")
-  if prefix then
-    return "tags", prefix
+  if kind then
+    return kind, lower:sub(1, #lower - length)
   end
 end
 
--- Agent fields, by name: "<prefix>agent_name" picks an agent of the saved pool (the default one
--- of the agent pools screen, else the one picked last there)
-local function is_agent_field(name)
-  return name:lower():match("agent_name$") ~= nil
+-- Whether the form has a field of one of these kinds
+local function has_kind(form, kinds)
+  for _, field in ipairs(vim.list_extend(vim.list_slice(form.params), form.definition.variables)) do
+    if vim.tbl_contains(kinds, (field_kind(field.name))) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Special fields of the parsed form, in line order: { { section, name, lnum, value, kind,
+-- prefix } }
+local function special_fields(parsed)
+  local result = {}
+  for _, section in ipairs({ "params", "variables" }) do
+    for name, value in pairs(parsed[section]) do
+      local kind, prefix = field_kind(name)
+      if kind then
+        table.insert(result, {
+          section = section,
+          name = name,
+          lnum = parsed.lnums[section .. ":" .. name],
+          value = value,
+          kind = kind,
+          prefix = prefix,
+        })
+      end
+    end
+  end
+  table.sort(result, function(a, b)
+    return a.lnum < b.lnum
+  end)
+  return result
+end
+
+-- Environment field a tags field filters: the one of the same prefix, else the nearest one
+-- above it, else the first one
+local function paired_environment_field(fields, tags_field)
+  local above, first
+  for _, f in ipairs(fields) do
+    if f.kind == "environment" then
+      if f.prefix == tags_field.prefix then
+        return f
+      end
+      first = first or f
+      if f.lnum < tags_field.lnum then
+        above = f
+      end
+    end
+  end
+  return above or first
 end
 
 local function environment_by_name(form, name)
@@ -131,16 +193,22 @@ local function environment_by_name(form, name)
       return env
     end
   end
+  for _, env in ipairs(form.environments or {}) do
+    if env.name:lower() == name:lower() then
+      return env
+    end
+  end
 end
 
--- Environment named by the "<prefix>environment_name" field next to a tags field, if known
-local function sibling_environment(form, parsed, section, prefix)
-  local key = prefix .. "environment_name"
-  local value = parsed[section][key]
-  if value == nil then
-    value = parsed.params[key] or parsed.variables[key]
+-- Environment named by the environment field paired with the tags field `name`, if known
+local function sibling_environment(form, parsed, section, name)
+  local fields = special_fields(parsed)
+  for _, f in ipairs(fields) do
+    if f.section == section and f.name == name then
+      local env_field = paired_environment_field(fields, f)
+      return env_field and environment_by_name(form, env_field.value)
+    end
   end
-  return value and environment_by_name(form, value)
 end
 
 -- Right-hand hint of a parameter: its type, allowed values and whether it is required
@@ -160,6 +228,212 @@ local function param_hint(p)
   return chunks
 end
 
+-- "Runs on" preview -------------------------------------------------------------
+
+-- Tags a tags field filters by: its comma-separated items, empty ones and "-" (no filter) left out
+local function filter_tags(value)
+  local result = {}
+  for _, item in ipairs(vim.split(value or "", ",", { plain = true })) do
+    item = vim.trim(item)
+    if item ~= "" and item ~= "-" then
+      table.insert(result, item)
+    end
+  end
+  return result
+end
+
+local function has_tag(tags, tag)
+  tag = tag:lower()
+  for _, t in ipairs(tags or {}) do
+    if t:lower() == tag then
+      return true
+    end
+  end
+  return false
+end
+
+-- Columns the form's window has for text (80 when it is not shown)
+local function text_width(bufnr)
+  local win = vim.fn.bufwinid(bufnr)
+  if win == -1 then
+    return 80
+  end
+  local info = vim.fn.getwininfo(win)[1]
+  return math.max(20, vim.api.nvim_win_get_width(win) - (info and info.textoff or 0))
+end
+
+-- Names as comma-separated virtual lines of at most `width` columns, each after `indent`
+local function wrap_names(names, width, indent)
+  local lines, line, used = {}, nil, 0
+  for i, name in ipairs(names) do
+    local text = name .. (i < #names and "," or "")
+    local w = vim.fn.strdisplaywidth(text)
+    if line and used + 1 + w > width then
+      table.insert(lines, line)
+      line = nil
+    end
+    if line then
+      table.insert(line, { " " .. text })
+      used = used + 1 + w
+    else
+      line = { { indent .. text } }
+      used = #indent + w
+    end
+  end
+  if line then
+    table.insert(lines, line)
+  end
+  return lines
+end
+
+local function plural(n, word)
+  return n .. " " .. word .. (n == 1 and "" or "s")
+end
+
+-- Preview of the resources an environment field (filtered by `tags_field`, if any) targets: the
+-- ones of the environment that have every tag. `label` (a field name) tells blocks apart
+local function environment_preview(form, env_field, tags_field, label, width)
+  local head = { { "Runs on ", "WorkhorseRunHint" } }
+  local function done(...)
+    vim.list_extend(head, { ... })
+    if label then
+      table.insert(head, { "  (" .. label .. ")", "WorkhorseRunHint" })
+    end
+    return head
+  end
+  local value = env_field.value or ""
+  if value == "" then
+    return { done({ "no environment: " .. env_field.name .. " is empty", "WorkhorseRunHint" }) }
+  elseif not form.environments then
+    local status = form.environments_error and "could not load the environments" or "loading environments…"
+    return { done({ value, "WorkhorseRunKey" }, { "  " .. status, "WorkhorseRunHint" }) }
+  end
+  local env = environment_by_name(form, value)
+  if not env then
+    return { done({ value, "WorkhorseRunKey" }, { "  no such environment", "WorkhorseRunRequired" }) }
+  end
+
+  local tags = tags_field and filter_tags(tags_field.value) or {}
+  local unknown, machines = {}, {}
+  for _, tag in ipairs(tags) do
+    if not has_tag(env.tags, tag) then
+      table.insert(unknown, tag)
+    end
+  end
+  local resources = env.resources or {}
+  for _, resource in ipairs(resources) do
+    local matches = true
+    for _, tag in ipairs(tags) do
+      matches = matches and has_tag(resource.tags, tag)
+    end
+    if matches then
+      table.insert(machines, resource.name)
+    end
+  end
+
+  local chunks = { { env.name, "WorkhorseRunKey" } }
+  if #tags > 0 then
+    table.insert(chunks, { " · " .. table.concat(tags, ", "), "WorkhorseRunHint" })
+  end
+  if #resources == 0 then
+    table.insert(chunks, { "  → no resources", "WorkhorseRunRequired" })
+  elseif #machines == 0 then
+    local which = #tags == 1 and ("tag " .. tags[1]) or ("all of " .. table.concat(tags, ", "))
+    table.insert(chunks, { "  → no machine has " .. which, "WorkhorseRunRequired" })
+  elseif #tags == 0 then
+    local all = #machines == 1 and "its only machine" or ("all " .. #machines .. " machines")
+    table.insert(chunks, { "  → " .. all, "WorkhorseRunHint" })
+  else
+    table.insert(chunks, { ("  → %d of %s"):format(#machines, plural(#resources, "machine")), "WorkhorseRunHint" })
+  end
+  if #unknown > 0 then
+    table.insert(chunks, {
+      "  " .. (#unknown == 1 and "unknown tag: " or "unknown tags: ") .. table.concat(unknown, ", "),
+      "WorkhorseRunRequired",
+    })
+  end
+  local lines = { done(unpack(chunks)) }
+  vim.list_extend(lines, wrap_names(machines, width, "  "))
+  return lines
+end
+
+-- Preview line of an agent field: the agent and its status
+local function agent_preview(form, field, label)
+  local head = { { "Agent ", "WorkhorseRunHint" } }
+  local value = field.value or ""
+  if not form.agent_list then
+    if value ~= "" then
+      table.insert(head, { value, "WorkhorseRunKey" })
+    end
+    local status = form.agents_error == "no pool" and "no saved agent pool (see the agent pools screen)"
+      or form.agents_error and "could not load the agents"
+      or "loading agents…"
+    table.insert(head, { "  " .. status, "WorkhorseRunHint" })
+  elseif value == "" then
+    table.insert(head, { "any agent of " .. form.agent_pool.name, "WorkhorseRunHint" })
+  else
+    local agent
+    for _, a in ipairs(form.agent_list) do
+      if a.name:lower() == value:lower() then
+        agent = a
+        break
+      end
+    end
+    if not agent then
+      table.insert(head, { value, "WorkhorseRunKey" })
+      table.insert(head, { "  not in pool " .. form.agent_pool.name, "WorkhorseRunRequired" })
+    else
+      table.insert(head, { agent.name, "WorkhorseRunKey" })
+      if not agent.enabled then
+        table.insert(head, { "  disabled", "WorkhorseRunRequired" })
+      elseif not agent.online then
+        table.insert(head, { "  offline", "WorkhorseRunRequired" })
+      elseif agent.running then
+        local job = agent.running.definition or agent.running.run or "a job"
+        table.insert(head, { "  online · running " .. job, "WorkhorseRunHint" })
+      else
+        table.insert(head, { "  online · idle", "WorkhorseRunHint" })
+      end
+    end
+  end
+  if label then
+    table.insert(head, { "  (" .. label .. ")", "WorkhorseRunHint" })
+  end
+  return { head }
+end
+
+-- Virtual lines of the "Runs on" preview: one block per environment field (and each tags field
+-- paired with it) and one line per agent field, in the order of the fields
+local function preview_lines(form, parsed, width)
+  local fields = special_fields(parsed)
+  local counts = { environment = 0, agent = 0 }
+  for _, f in ipairs(fields) do
+    counts[f.kind] = (counts[f.kind] or 0) + 1
+  end
+  local lines = {}
+  for _, f in ipairs(fields) do
+    if f.kind == "environment" then
+      local tags_fields = {}
+      for _, t in ipairs(fields) do
+        if t.kind == "environment_tags" and paired_environment_field(fields, t) == f then
+          table.insert(tags_fields, t)
+        end
+      end
+      if #tags_fields == 0 then
+        local label = counts.environment > 1 and f.name or nil
+        vim.list_extend(lines, environment_preview(form, f, nil, label, width))
+      end
+      for _, t in ipairs(tags_fields) do
+        local label = (counts.environment > 1 or #tags_fields > 1) and t.name or nil
+        vim.list_extend(lines, environment_preview(form, f, t, label, width))
+      end
+    elseif f.kind == "agent" then
+      vim.list_extend(lines, agent_preview(form, f, counts.agent > 1 and f.name or nil))
+    end
+  end
+  return lines
+end
+
 -- Highlights and hints, recomputed on every change so they follow the lines
 local function decorate(bufnr)
   local form = forms.get(bufnr)
@@ -168,19 +442,27 @@ local function decorate(bufnr)
   end
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-  local parsed = form.environments and M.parse_lines(lines)
+  local parsed = M.parse_lines(lines)
   local section
   -- Whose tags a tags field offers: its environment's, or all of them
   local function tags_hint(name)
-    if is_agent_field(name) and form.agent_pool then
+    local kind = field_kind(name)
+    if kind == "agent" and form.agent_pool then
       return { "  · agents of " .. form.agent_pool.name, "WorkhorseRunHint" }
     end
-    local kind, prefix = env_field(name)
-    if not parsed or kind ~= "tags" then
+    if not form.environments or kind ~= "environment_tags" then
       return nil
     end
-    local env = sibling_environment(form, parsed, section == VARIABLES and "variables" or "params", prefix)
+    local env = sibling_environment(form, parsed, section == VARIABLES and "variables" or "params", name)
     return { "  · tags of " .. (env and env.name or "any environment"), "WorkhorseRunHint" }
+  end
+  -- "Runs on" preview below the branch (the title when the branch line is gone). Frozen while
+  -- typing in the form (insert or replace mode): redrawn on InsertLeave
+  local typing = vim.api.nvim_get_current_buf() == bufnr and vim.api.nvim_get_mode().mode:match("^[iR]")
+  local preview = typing and form.preview or preview_lines(form, parsed, text_width(bufnr))
+  form.preview = preview
+  if #preview > 0 then
+    vim.api.nvim_buf_set_extmark(bufnr, ns, (parsed.lnums.branch or 1) - 1, 0, { virt_lines = preview })
   end
   for lnum, line in ipairs(lines) do
     local row = lnum - 1
@@ -228,8 +510,8 @@ end
 -- Tags offered for a tags field: those of its environment (all of them when it names none),
 -- minus the ones already listed before the last item, with the field's default (e.g. "-",
 -- no filter) first
-local function tag_choices(form, parsed, section, name, prefix, default)
-  local env = sibling_environment(form, parsed, section, prefix)
+local function tag_choices(form, parsed, section, name, default)
+  local env = sibling_environment(form, parsed, section, name)
   local listed = {}
   local items = vim.split(parsed[section][name], ",", { trimempty = false })
   for i = 1, #items - 1 do
@@ -265,20 +547,20 @@ local function field_choices(bufnr, lnum)
           return vim.tbl_map(display_value, p.values)
         elseif p and p.type == "boolean" then
           return { "true", "false" }
-        elseif is_agent_field(name) then
-          return form.agents
         end
-        local kind, prefix = env_field(name)
-        if not kind or not form.environments then
+        local kind = field_kind(name)
+        if kind == "agent" then
+          return form.agents
+        elseif not kind or not form.environments then
           return nil
-        elseif kind == "name" then
+        elseif kind == "environment" then
           return vim.tbl_map(function(env)
             return env.name
           end, form.environments)
         end
         local v = not p and variable_by_name(form, name)
         local default = p and display_value(p.default) or (v and v.value)
-        return tag_choices(form, parsed, section, name, prefix, default), true
+        return tag_choices(form, parsed, section, name, default), true
       end
     end
   end
@@ -426,17 +708,18 @@ local function load_environments(bufnr)
   if not form or form.environments or form.loading_environments then
     return
   end
-  local needed = false
-  for _, field in ipairs(vim.list_extend(vim.list_slice(form.params), form.definition.variables)) do
-    needed = needed or env_field(field.name) ~= nil
-  end
-  if not needed then
+  if not has_kind(form, { "environment", "environment_tags" }) then
     return
   end
   form.loading_environments = true
+  form.environments_error = nil
   builds_api.list_environments(function(envs)
     form.loading_environments = false
-    if not envs or forms.get(bufnr) ~= form then
+    if forms.get(bufnr) ~= form then
+      return
+    elseif not envs then
+      form.environments_error = true
+      decorate(bufnr)
       return
     end
     local all = {}
@@ -460,31 +743,35 @@ local function load_agents(bufnr)
   if not form or form.agents or form.loading_agents then
     return
   end
-  local needed = false
-  for _, field in ipairs(vim.list_extend(vim.list_slice(form.params), form.definition.variables)) do
-    needed = needed or is_agent_field(field.name)
-  end
-  if not needed then
+  if not has_kind(form, { "agent" }) then
     return
   end
   form.loading_agents = true
   require("workhorse.agent_pools").saved_pool(function(pool)
     if not pool then
       form.loading_agents = false
+      form.agents_error = "no pool"
+      if forms.get(bufnr) == form then
+        decorate(bufnr)
+      end
       return
     end
     require("workhorse.api.agents").list_agents(pool.id, function(agents)
       form.loading_agents = false
-      if not agents or forms.get(bufnr) ~= form then
+      if forms.get(bufnr) ~= form then
+        return
+      elseif not agents then
+        form.agents_error = true
+        decorate(bufnr)
         return
       end
+      table.sort(agents, function(a, b)
+        return a.name:lower() < b.name:lower()
+      end)
       local names = vim.tbl_map(function(agent)
         return agent.name
       end, agents)
-      table.sort(names, function(a, b)
-        return a:lower() < b:lower()
-      end)
-      form.agent_pool, form.agents = pool, names
+      form.agent_pool, form.agents, form.agent_list = pool, names, agents
       decorate(bufnr)
       forms.refresh_completion(bufnr)
     end)

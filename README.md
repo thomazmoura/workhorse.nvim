@@ -208,6 +208,7 @@ require("workhorse").setup({
   -- Pipeline build views (see "Pipeline Builds")
   builds = {
     top = 30,                -- number of runs listed per pipeline
+    load_more = 30,          -- count prefilled in the input of the runs list's "Load more builds..." line
     refresh_interval = 5000, -- auto-refresh interval (ms) while a run is in progress
     live_interval = 5000,    -- refresh interval (ms) while live watching
     -- live watching mode a running build opens in: "streaming", "completed" or "off"
@@ -221,6 +222,13 @@ require("workhorse").setup({
       width = 0.8,           -- fraction of the editor (<= 1) or columns
       height = 0.8,          -- fraction of the editor (<= 1) or lines
       border = "rounded",
+      -- Fields with special completion and the "Runs on" preview, by kind: names matched
+      -- ignoring case, exactly or as a suffix (see "Running a new build")
+      fields = {
+        environment = { "environment_name" },     -- environment names
+        environment_tags = { "environment_tags" }, -- tags of the paired environment's resources
+        agent = { "agent_name" },                 -- agents of the saved agent pool
+      },
     },
   },
 
@@ -634,7 +642,11 @@ author), and so does the job line of the path, before its duration.
   never wraps: the duration and stage icons take priority, and the title shows as much as fits before them (or nothing),
   re-trimmed when the window is resized. Commit titles come from
   the CI trigger, else from the Azure Repos Git commits (one request per repository, kept for the
-  session).
+  session). The list shows the latest `builds.top` runs; when there may be older ones, an empty
+  last line offers ` Load more builds...`: `<CR>` on it asks how many (prefilled with
+  `builds.load_more`) and fetches the list again that much larger. The list keeps that size
+  through the refreshes of running builds, `<leader>R` and coming back to it, as long as its
+  buffer lives.
 - **Run tree**: stages > jobs > steps, all loaded at once and opened with the stages expanded to
   their jobs (steps folded; a stage that appears later opens the same way).
   `<CR>` or `<Space>` on a stage or job expands or collapses the level below (`▸` collapsed,
@@ -707,7 +719,7 @@ messages received and the steps they were for (connection tokens left out).
 
 | Key | Action |
 |-----|--------|
-| `<CR>` or `<Space>` | Open the run / step log under the cursor, toggle a stage or job; on a header line, jump back to that level (on the pipeline name of the runs list: the pipelines list, the cursor on that pipeline) |
+| `<CR>` or `<Space>` | Open the run / step log under the cursor, toggle a stage or job; on a header line, jump back to that level (on the pipeline name of the runs list: the pipelines list, the cursor on that pipeline); on the runs list's last line, load more builds |
 | `-`, `<BS>` or `<Esc>` | Go back to the previous level |
 | `<leader>R` | Refresh |
 | `<leader>wu` | Pick the live watching mode (off, completed, streaming) |
@@ -730,6 +742,8 @@ when queuing a run:
 ```
 Run new build: CI-CD - Application pools
 Branch: master                                                                  Infra
+Runs on DMZ Corp · SAC  → 2 of 5 machines
+  SRV-APP-01, SRV-APP-02
 
 Parameters
 Environment name
@@ -771,6 +785,33 @@ completed on its own; the hint on the right says which environment the tags come
 A parameter or variable named `agent_name` (or `<prefix>agent_name`) offers the agents of the saved
 agent pool: `agent_pools.default`, else the pool picked last on the agent pools screen (see "Agent
 Pools"); the hint on the right names the pool. Without a saved pool it stays free text.
+
+The names are set by `builds.run_form.fields`, one list per kind (`environment`,
+`environment_tags`, `agent`). Each name matches a field ignoring case, exactly or as its suffix,
+and the longest match wins. A list you set replaces the default one, so keep the default names
+in it when you still use them:
+
+```lua
+builds = { run_form = { fields = {
+  environment = { "environment_name", "ambiente" },
+  environment_tags = { "environment_tags", "filtro_tags" },
+  agent = { "agent_name", "build_agent" },
+} } }
+```
+
+A tags field filters the environment field with the same prefix (`sql_environment_tags` →
+`sql_environment_name`, `filtro_tags` → `ambiente`). Without one, it filters the nearest
+environment field above it, else the first one.
+
+**Runs on preview.** When the form has any of these fields, virtual lines below the Branch line show
+where the run will go, updated as you type:
+
+- Each environment field gets a block naming the environment and its tags, then lists the
+  resources that have **every** tag, matched ignoring case. A `-` or empty item filters nothing.
+  Tags no resource of the environment has are flagged (`unknown tag: SA`), and so is a filter no
+  machine matches. A form with several of these blocks names the field of each one.
+- Each agent field gets a line with the agent and its status: online and idle or running a job,
+  offline, disabled, or not in the pool. An empty agent field reads "any agent of <pool>".
 
 `<CR>` (normal mode) or `<leader><leader>` queues the run after a confirmation (`<CR>` accepts it), then opens its run
 tree. Values are checked first (required, allowed values, booleans and numbers), and only
