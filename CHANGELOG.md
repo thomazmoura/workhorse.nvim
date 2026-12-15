@@ -2,6 +2,12 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [227319e] - 2026-12-15
+
+### Added
+- The options of `setup()` are annotated for lua-language-server (`workhorse.Config` in `lua/workhorse/config.lua`): completion and hover in a `setup({ ... })` call, or in a lazy.nvim spec's `opts` under `---@type workhorse.Config`
+- With steward.nvim, `:Steward workhorse` edits the options as text in the config that sets workhorse up, saving back only what changed (`lua/steward/forms/workhorse.lua`, `steward/schemas/workhorse.schema.json`)
+
 ## [9ae5e63] - 2026-12-15
 
 ### Added
