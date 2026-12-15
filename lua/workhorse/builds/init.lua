@@ -374,8 +374,9 @@ local function render_runs(bufnr)
   local state = views[bufnr]
   local ctx = state.ctx
   local name = ctx.definition_name or ("Pipeline " .. ctx.definition_id)
+  local more = ctx.loading_more and "loading" or ctx.more
   apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips, ctx.machines,
-    ctx.repo_pipelines ~= nil))
+    ctx.repo_pipelines ~= nil, more))
   load_commit_titles(bufnr, ctx.runs)
   for lnum, item in pairs(state.items or {}) do
     if item.kind == "run" then
@@ -455,13 +456,30 @@ loaders.runs = function(bufnr, opts)
     return
   end
   local ctx = state.ctx
+  -- Runs listed: builds.top, grown by the "Load more builds..." line (ctx.top)
+  local top = ctx.top or config.get().builds.top
   builds_api.list_runs(ctx.definition_id, function(runs, err)
     if err or not runs then
+      if ctx.loading_more then
+        -- The list stays as it was, and so does its size
+        ctx.top, ctx.loading_more = ctx.loading_more.top, nil
+        if state.items then
+          render_runs(bufnr)
+        end
+      end
       return load_error(bufnr, "runs", err, opts)
     end
     if not finish(bufnr) then
       return
     end
+    -- More were asked for while this request was in flight (a refresh): ask again for them
+    if (ctx.top or config.get().builds.top) ~= top then
+      return loaders.runs(bufnr, opts)
+    end
+    local loaded_more = ctx.loading_more
+    ctx.loading_more = nil
+    -- A full page: older runs may be left out
+    ctx.more = #runs >= top
     local previous = state.items
     if not ctx.definition_name and runs[1] then
       ctx.definition_name = runs[1].definition_name
@@ -486,10 +504,53 @@ loaders.runs = function(bufnr, opts)
     if opts and opts.polling then
       return
     end
-    if not previous then
+    if loaded_more then
+      local added = #runs - loaded_more.count
+      vim.notify(added > 0 and ("Workhorse: Loaded %d more runs"):format(added) or "Workhorse: No more runs",
+        vim.log.levels.INFO)
+    elseif opts and opts.polling then
+      return
+    elseif not previous then
       vim.notify("Workhorse: Loaded " .. #runs .. " runs", vim.log.levels.INFO)
     end
-  end, opts and opts.polling and { silent = true } or nil)
+  end, { top = top, silent = opts and opts.polling })
+end
+
+--- Load `count` older runs on the runs list `bufnr` (its "Load more builds..." line). The whole list
+--- is fetched again, larger, so the refreshes of the running ones keep it at that size
+function M.load_more(bufnr, count)
+  local state = views[bufnr]
+  local ctx = state and state.kind == "runs" and state.ctx
+  if not ctx or not ctx.runs or ctx.loading_more then
+    return
+  end
+  local top = ctx.top or config.get().builds.top
+  ctx.loading_more = { top = top, count = #ctx.runs }
+  ctx.top = top + count
+  render_runs(bufnr)
+  -- Busy with a refresh: that one asks again for the larger list once it is back
+  loaders.runs(bufnr)
+end
+
+--- Ask how many older runs to load (prefilled with builds.load_more), then load them
+function M.ask_load_more(bufnr)
+  local state = views[bufnr]
+  if not (state and state.ctx.runs) or state.ctx.loading_more then
+    return
+  end
+  vim.ui.input({
+    prompt = "Load how many more builds? ",
+    default = tostring(config.get().builds.load_more),
+  }, function(input)
+    if input == nil or vim.trim(input) == "" then
+      return
+    end
+    local count = tonumber(vim.trim(input))
+    if not count or count < 1 or count % 1 ~= 0 then
+      return vim.notify("Workhorse: Not a number of builds: " .. input, vim.log.levels.ERROR)
+    end
+    M.load_more(bufnr, count)
+  end)
 end
 
 -- Stages/jobs view ------------------------------------------------------------
@@ -970,6 +1031,8 @@ local function select_item(bufnr)
       M.permit(bufnr)
     elseif item.target == "new_run" then
       M.new_run(nil, bufnr)
+    elseif item.target == "load_more" then
+      M.ask_load_more(bufnr)
     elseif item.target == "repo_pipelines" then
       M.pick_repo_pipelines(ctx.repo_pipelines.repo, ctx.repo_pipelines.definitions)
     elseif item.target == "run_again" then

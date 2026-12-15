@@ -335,8 +335,10 @@ local function definition_of(run)
 end
 
 -- `pips`: the stage pips known so far, by run id; `machines`: the machines of their running jobs;
--- `repo_pipelines`: offer the picker of the other pipelines of the repository Neovim is in
-function M.render_runs(definition_name, runs, width, pips, machines, repo_pipelines)
+-- `repo_pipelines`: offer the picker of the other pipelines of the repository Neovim is in;
+-- `more`: older runs were left out, an empty last line offers loading them ("loading": they are
+-- on their way)
+function M.render_runs(definition_name, runs, width, pips, machines, repo_pipelines, more)
   local view = new_view()
   add_header(view, definition_name, nil, nil, width)
   if repo_pipelines then
@@ -350,6 +352,12 @@ function M.render_runs(definition_name, runs, width, pips, machines, repo_pipeli
   end
   if #runs == 0 then
     add_line(view, { { indent(1) .. "No runs found", "WorkhorseBuildMeta" } })
+  elseif more then
+    -- Its text is virtual, so it never ends up in yanks or searches; <CR> on it loads more
+    add_line(view, { { "" } }, { kind = "nav", target = "load_more" }, {
+      more == "loading" and { "\u{f110} Loading…", "WorkhorseBuildMeta" } -- nf-fa-spinner
+        or { "\u{f063} Load more builds...", "WorkhorseBuildRunning" }, -- nf-fa-arrow_down
+    })
   end
   return view
 end
