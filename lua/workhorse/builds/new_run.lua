@@ -35,6 +35,24 @@ local function short_branch(ref)
   return (ref or ""):gsub("^refs/heads/", "")
 end
 
+-- Whether two branch names are the same branch (Azure Repos refs ignore case)
+local function same_branch(a, b)
+  return a ~= nil and b ~= nil and short_branch(a):lower() == short_branch(b):lower()
+end
+
+--- Whether the branches of the form's repository are known and `branch` is not one of them
+function M.is_unknown_branch(form, branch)
+  if not form.branches then
+    return false
+  end
+  for _, b in ipairs(form.branches) do
+    if same_branch(b, branch) then
+      return false
+    end
+  end
+  return true
+end
+
 -- Lines of the form, with the values of `values` ({ branch, params = {}, variables = {} })
 -- winning over the defaults
 local function build_lines(form, values)
@@ -495,10 +513,20 @@ local function decorate(bufnr)
           vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, { virt_text = { { "  secret", "WorkhorseRunHint" } } })
         elseif v and hint then
           vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, { virt_text = { hint } })
-        elseif not section and name:lower() == "branch" and form.definition.repository.name then
-          vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, {
-            virt_text = { { "  " .. form.definition.repository.name, "WorkhorseRunHint" } },
-          })
+        elseif not section and name:lower() == "branch" then
+          local chunks = {}
+          if form.definition.repository.name then
+            table.insert(chunks, { "  " .. form.definition.repository.name, "WorkhorseRunHint" })
+          end
+          local branch = parsed.branch or ""
+          if form.params_loading then
+            table.insert(chunks, { "  loading parameters…", "WorkhorseRunHint" })
+          elseif branch ~= "" and not typing and M.is_unknown_branch(form, branch) then
+            table.insert(chunks, { "  unknown branch", "WorkhorseRunRequired" })
+          end
+          if #chunks > 0 then
+            vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, { virt_text = chunks })
+          end
         end
       end
     end
@@ -640,6 +668,21 @@ function M.submit(bufnr)
     return
   end
   local parsed = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+  -- The parameters must be those of the branch to run on
+  local branch = parsed.branch or ""
+  if form.definition.yaml_file and branch ~= "" then
+    if form.params_loading then
+      vim.notify("Workhorse: Still loading the parameters of " .. form.params_loading, vim.log.levels.INFO)
+      return
+    elseif not same_branch(branch, form.params_branch) then
+      vim.notify(
+        "Workhorse: The branch changed: loading its parameters, check them and send again",
+        vim.log.levels.INFO
+      )
+      M.reload(bufnr)
+      return
+    end
+  end
   local opts, errors = collect(form, parsed)
   if not opts then
     vim.notify("Workhorse: Cannot queue the run:\n  " .. table.concat(errors, "\n  "), vim.log.levels.ERROR)
@@ -778,40 +821,95 @@ local function load_agents(bufnr)
   end)
 end
 
+-- Key of the field on line `lnum` of the parsed form ("branch", "params:name", ...), if any
+local function field_at(parsed, lnum)
+  for key, l in pairs(parsed.lnums) do
+    if l == lnum then
+      return key
+    end
+  end
+end
+
 -- Re-read the parameters for the branch typed in the form, keeping the values entered
--- for parameters and variables that still exist
-function M.reload(bufnr)
+-- for parameters and variables that still exist. With opts.auto (the branch changed) no
+-- notification says it is done
+function M.reload(bufnr, opts)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
+  opts = opts or {}
   local form = forms.get(bufnr)
   if not form then
     return
   end
-  local values = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
-  local branch = (values.branch and values.branch ~= "") and values.branch
-    or form.definition.repository.default_branch or "master"
-  -- Keep only the values the user changed, so new defaults of the branch show up
-  for name, value in pairs(values.params) do
-    local p = param_by_name(form, name)
-    if p and value == display_value(p.default) then
-      values.params[name] = nil
-    end
-  end
+  local typed = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)).branch
+  local branch = (typed and typed ~= "") and typed or form.definition.repository.default_branch or "master"
+  form.params_seq = (form.params_seq or 0) + 1
+  local seq = form.params_seq
+  form.params_loading = short_branch(branch)
+  decorate(bufnr)
   load_params(form.definition, branch, function(params, err)
-    if not forms.get(bufnr) or not vim.api.nvim_buf_is_valid(bufnr) then
+    if forms.get(bufnr) ~= form or not vim.api.nvim_buf_is_valid(bufnr) or form.params_seq ~= seq then
       return
     end
+    form.params_loading = nil
+    -- Read the form now, not when the request was sent, so the edits made meanwhile are kept
+    local values = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+    if typed and typed ~= "" and not same_branch(values.branch, branch) then
+      -- The branch changed again while loading: its own load follows
+      decorate(bufnr)
+      return
+    end
+    -- Keep only the values the user changed, so new defaults of the branch show up
+    for name, value in pairs(values.params) do
+      local p = param_by_name(form, name)
+      if p and value == display_value(p.default) then
+        values.params[name] = nil
+      end
+    end
     form.params, form.params_error = params or {}, err
-    local cursor = vim.fn.win_findbuf(bufnr)[1] and vim.api.nvim_win_get_cursor(vim.fn.win_findbuf(bufnr)[1])
+    form.params_branch = short_branch(branch)
+
+    -- The cursor goes back to the field it was on (the parameters may have moved), at the same column
+    local win = vim.fn.win_findbuf(bufnr)[1]
+    local cursor = win and vim.api.nvim_win_get_cursor(win)
+    local key = cursor and field_at(values, cursor[1])
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, build_lines(form, values))
     decorate(bufnr)
     load_environments(bufnr)
     load_agents(bufnr)
-    if cursor then
-      local win = vim.fn.win_findbuf(bufnr)[1]
-      vim.api.nvim_win_set_cursor(win, { math.min(cursor[1], vim.api.nvim_buf_line_count(bufnr)), cursor[2] })
+    if cursor and vim.api.nvim_win_is_valid(win) then
+      local row = key and M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)).lnums[key]
+      row = row or math.min(cursor[1], vim.api.nvim_buf_line_count(bufnr))
+      local length = #vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1]
+      vim.api.nvim_win_set_cursor(win, { row, math.min(cursor[2], length) })
     end
-    vim.notify("Workhorse: Parameters reloaded from " .. short_branch(branch), vim.log.levels.INFO)
+    if not opts.auto then
+      vim.notify("Workhorse: Parameters reloaded from " .. short_branch(branch), vim.log.levels.INFO)
+    elseif err then
+      vim.notify("Workhorse: Could not read the parameters of " .. short_branch(branch) .. ": " .. err, vim.log.levels.WARN)
+    end
   end)
+end
+
+-- Load the parameters of the branch typed in the form once it is settled: not while typing on
+-- its line (insert or replace mode), and only for a known branch (a typo keeps the parameters)
+local function maybe_reload(bufnr)
+  local form = forms.get(bufnr)
+  if not form or not form.definition.yaml_file then
+    return
+  end
+  local parsed = M.parse_lines(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+  local branch = parsed.branch or ""
+  if branch == "" or same_branch(branch, form.params_loading or form.params_branch) then
+    return
+  end
+  if vim.api.nvim_get_current_buf() == bufnr and vim.api.nvim_get_mode().mode:match("^[iR]")
+    and vim.api.nvim_win_get_cursor(0)[1] == parsed.lnums.branch then
+    return
+  end
+  if M.is_unknown_branch(form, branch) then
+    return
+  end
+  M.reload(bufnr, { auto = true })
 end
 
 local spec = {
@@ -874,6 +972,7 @@ function M.open(definition_id, definition_name, run)
         definition = definition,
         params = params or {},
         params_error = params_err,
+        params_branch = short_branch(branch),
         prev = vim.api.nvim_get_current_buf(),
       }
       local bufnr = forms.create(spec, form, "Workhorse|run|" .. definition.id, build_lines(form, values))
@@ -882,10 +981,20 @@ function M.open(definition_id, definition_name, run)
       load_environments(bufnr)
       load_agents(bufnr)
 
+      -- Another branch may declare other parameters: load them once it is picked (leaving its
+      -- line or insert mode, or changing it in normal mode). Buffer-local: gone with the form
+      vim.api.nvim_create_autocmd({ "InsertLeave", "TextChanged", "CursorMoved", "CursorMovedI" }, {
+        buffer = bufnr,
+        callback = function()
+          maybe_reload(bufnr)
+        end,
+      })
+
       if definition.repository.type == "TfsGit" and definition.repository.id then
         builds_api.list_branches(definition.repository.id, function(branches)
-          if forms.get(bufnr) then
-            forms.get(bufnr).branches = branches
+          if forms.get(bufnr) == form then
+            form.branches = branches
+            decorate(bufnr)
           end
         end)
       end

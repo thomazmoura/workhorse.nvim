@@ -774,9 +774,12 @@ system.debug: false
 - **Parameters**: the runtime parameters declared in the pipeline's YAML file (`parameters:`),
   with their defaults. The display name sits above each line, and the type, allowed values
   and `required` (no default) on the right. `object` parameters are edited as one line of JSON.
-  Parameters are read from the YAML file on the default branch; after changing the branch,
-  `<leader>R` reloads them from that branch, keeping the values you changed (`gb` opens the
-  pipeline in the browser).
+  Parameters are read from the YAML file on the default branch. Once you pick another branch
+  (leaving its line or insert mode), they are reloaded from that branch's YAML file, keeping the
+  values you changed ("loading parameters…" shows next to the branch meanwhile). A name that is
+  not one of the repository's branches is flagged as `unknown branch` and loads nothing.
+  Sending before the parameters match the branch loads them instead of queuing, so you can check them
+  first. `<leader>R` reloads them by hand (`gb` opens the pipeline in the browser).
 - **Variables**: the pipeline variables marked "settable at queue time".
 
 `<Tab>`/`<S-Tab>` move between the values. Typing in the branch (from the repository's branches
