@@ -2,6 +2,16 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [bfa36f0] - 2026-12-16
+
+### Added
+- The "Run new build" form loads the parameters of the branch typed in it once it is picked (leaving its line or insert mode), keeping the values changed; "loading parameters…" shows next to the branch meanwhile
+- A branch that is not one of the repository's is flagged `unknown branch` and loads nothing
+
+### Changed
+- Sending the "Run new build" form before its parameters match the branch loads them instead of queuing the run, so they can be checked first
+- Reloading the parameters keeps the cursor on the field it was on and the edits made while loading
+
 ## [227319e] - 2026-12-15
 
 ### Added
