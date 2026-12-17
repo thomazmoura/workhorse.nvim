@@ -2,6 +2,11 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [14a4d03] - 2026-12-17
+
+### Added
+- The ANSI color escapes of the logs (`ESC[32;1m` … `ESC[0m`, as PowerShell writes them, also without the ESC byte) are hidden and drawn as colors, bold, italic, underline or reverse (16, 256 and truecolor); other escape sequences are dropped
+
 ## [60a6547] - 2026-12-17
 
 ### Added
