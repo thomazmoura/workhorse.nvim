@@ -78,7 +78,10 @@ local function handle_response(response, opts)
   vim.schedule(function()
     if response.status >= 200 and response.status < 300 then
       local data = nil
-      if response.body and response.body ~= "" then
+      if opts.raw then
+        -- A plain text response (e.g. a release task log): the body as it came
+        data = response.body or ""
+      elseif response.body and response.body ~= "" then
         local ok, decoded = pcall(vim.json.decode, response.body)
         if ok then
           data = decoded
@@ -174,7 +177,8 @@ local function parse_output(output)
 end
 
 --- Send a request with this Authorization header (opts.base_url replaces the server URL, e.g.
---- for another host of the organization). The header and the body go to curl in a config on
+--- for another host of the organization; opts.accept the Accept header, opts.raw hands the body
+--- to on_success as text instead of decoding it as JSON). The header and the body go to curl in a config on
 --- its stdin, never on its command line, which other processes can read (ps, /proc).
 --- opts.upload_file sends that file as the body instead, as it is (binary content included)
 function M.request_with(opts, auth)
@@ -185,7 +189,7 @@ function M.request_with(opts, auth)
   local args = {
     "-sSL", "--compressed", "-D", "-", "-X", method,
     "-H", "Content-Type: " .. (opts.content_type or "application/json"),
-    "-H", "Accept: application/json",
+    "-H", "Accept: " .. (opts.accept or "application/json"),
     "--config", "-",
     url,
   }

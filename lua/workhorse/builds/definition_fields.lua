@@ -7,6 +7,7 @@
 --   Branch: main
 --   YAML file: pipelines/ci.yml
 --   Queue: Default
+--   Status: enabled          (Settings tab only: enabled, paused or disabled)
 --
 -- What the fields offer (folders, repositories, branches, YAML files, agent queues) is loaded into
 -- a plain state table:
@@ -17,7 +18,8 @@ local M = {}
 
 local builds_api = require("workhorse.api.builds")
 
--- Fields, in order: key shown in the lines and initial value (of the form)
+-- Fields, in order: key shown in the lines and initial value (of the form); `edit_only` fields are
+-- settings of an existing pipeline, left out of the "New pipeline" form
 M.FIELDS = {
   { id = "name", key = "Name", value = "" },
   { id = "folder", key = "Folder", value = "\\" },
@@ -25,7 +27,12 @@ M.FIELDS = {
   { id = "branch", key = "Branch", value = "" },
   { id = "yaml", key = "YAML file", value = "" },
   { id = "queue", key = "Queue", value = "Default" },
+  { id = "status", key = "Status", value = "enabled", edit_only = true },
 }
+
+-- Values of the Status field (the definition's queueStatus): an enabled pipeline runs, a paused
+-- one queues its runs without starting them, a disabled one takes no runs
+M.STATUSES = { "enabled", "paused", "disabled" }
 
 M.FIELD_BY_KEY = {}
 M.KEY_OF = {}
@@ -215,6 +222,8 @@ function M.choices(state, parsed, field)
     return names(state.repos)
   elseif field == "queue" then
     return names(state.queues)
+  elseif field == "status" then
+    return M.STATUSES
   elseif field == "branch" then
     local repo = M.find_by_name(state.repos, parsed.repository)
     if not repo then
@@ -289,6 +298,17 @@ function M.hints(state, parsed, opts)
   else
     hints.queue = { hint("agent queue for jobs without a pool, empty for none") }
   end
+
+  local status = (parsed.status or ""):lower()
+  if parsed.status and not vim.tbl_contains(M.STATUSES, status) then
+    hints.status = { hint("enabled, paused or disabled", "WorkhorseRunRequired") }
+  elseif status == "paused" then
+    hints.status = { hint("runs are queued, not started") }
+  elseif status == "disabled" then
+    hints.status = { hint("no runs, not even queued") }
+  else
+    hints.status = { hint("enabled, paused or disabled") }
+  end
   return hints
 end
 
@@ -301,6 +321,7 @@ end
 ---   branch      "refs/heads/..."
 ---   yaml        the path, without a leading slash
 ---   queue       { id, name }, or false for none
+---   status      "enabled", "paused" or "disabled"
 function M.resolve(state, parsed, id)
   local value = parsed[id] or ""
   if id == "name" then
@@ -341,6 +362,12 @@ function M.resolve(state, parsed, id)
       return nil, "Unknown agent queue: " .. value
     end
     return queue
+  elseif id == "status" then
+    value = value:lower()
+    if not vim.tbl_contains(M.STATUSES, value) then
+      return nil, "Status is enabled, paused or disabled, not " .. (value ~= "" and value or "empty")
+    end
+    return value
   end
 end
 

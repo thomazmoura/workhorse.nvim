@@ -74,11 +74,20 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 **Pipeline screen** (`lua/workhorse/pipeline_screen/`; the runs list of `builds/init.lua` is its first tab)
 - `tabs.lua` - Runs │ Settings │ Variables tabs of one pipeline in the winbar, one buffer each (`<Tab>`/`<S-Tab>` normal mode, `g1`–`g3`, clickable)
 - `init.lua` - Editable tab buffers (pipeline name as title, `<CR>` back to the runs, rule, pinned title, `list_confirm` save); one definition table per pipeline shared by both tabs
-- `settings.lua` - The "New pipeline" form's fields as "Key: value" lines, completed and diffed against the definition (`[was X]`)
+- `settings.lua` - The "New pipeline" form's fields as "Key: value" lines, completed and diffed against the definition (`[was X]`), plus `Status: enabled|paused|disabled` (the `queueStatus`; an `edit_only` field of `definition_fields.lua`, not on the form)
+- `release_settings.lua` - The Settings tab of a release pipeline (`Name`, `Folder`, `Status: enabled|disabled` from `isDisabled` when the server sends it, `Description` with `\n` line breaks); `init.lua` picks it for "release:" ids, the Variables tab is shared
 - `variables.lua` - Pipeline variables as `Name (secret, settable): value` lines (secrets empty: empty keeps them)
 - Shared: `builds/definition_fields.lua` (fields, choices, hints and values of the form and the Settings tab), `ui/variable_lines.lua` (variable lines of the library Variables section and the Variables tab)
 - Main pipeline of a repository: `repos.lua` `main` (`{ [repository id] = definition id }`, kept like `hidden`; `main_of`, `set_main`), starred and listed first in `telescope/builds.lua` (`<M-CR>` toggles it, the `<leader>w<M-b>` picker preselects it; `<leader>wb` opens its runs directly, whose header offers that picker)
 - API: `api/builds.lua` `get_definition_full`, `update_definition` (GET then PUT; `changes` may be a function changing the JSON)
+
+**Release pipelines** (`lua/workhorse/api/releases.lua`, `lua/workhorse/releases/`, `<leader>wd`, `:Workhorse releases`)
+- Classic release definitions shown by the build views (`builds/init.lua`, `builds/render.lua`): their ids are strings, `"release:<id>"` (definitions and releases), so they never meet build ids in view keys, caches or the last pipeline; `releases.owns(id)` tells them apart and `builds/init.lua` `api_for(id)` sends every I/O call (`list_runs`, `get_build`, `get_timeline`, `get_log`, `cancel_build`) to the API of the id
+- A release is mapped to a run (`map_release`: in progress while a stage deploys or waits, else the worst stage outcome, `"none"` when none deployed) and its environments, deploy phases (latest attempt), deployment jobs and tasks to Stage/Phase/Job/Task timeline records (`records_of`; task log ids `"<env>/<phase>/<task>"`, the log fetched as `text/plain` through `client` `raw`/`accept`)
+- The headers offer "Create release" (`releases/new_release.lua`, on `builds/form.lua`: description and one line per artifact completed from `artifacts/versions`), "Deploy stage" (`rerun_stage` deploys: PATCH of the environment to `inProgress`) and "Cancel deployment"; no live feed, no retry, no permits
+- Pipeline tab (`pipeline_screen/release_pipeline.lua`, release pipelines only: `tabs.lua` `tabs_of`; read-only, `readonly = true` and an `enter` hook of the tab module): the artifacts, under the primary one the stages deployed after release or by hand (manual: connector in `WorkhorseTreeMuted`, `guides.draw` `muted`), under each stage the ones after it (a stage after several shows under each, expanded once). `<CR>` opens `releases/stage_trigger.lua` (pre-deployment trigger: after release/stage/manual, stages, partially succeeded, artifact filters, schedule) or `releases/artifact_trigger.lua` (continuous deployment: enabled, branches, default branch), both on `releases/trigger_form.lua` (fields with hints, checks, ignored reasons, `[was X]`; `list_confirm`, then `update_definition` with a function). Text syntax (filters, schedules, summaries): `releases/trigger_text.lua`. JSON side: `api/releases.lua` `parse_stage_trigger` / `apply_stage_trigger`, `parse_cd` / `apply_cd` (enums read as names or numbers and written back in the definition's form; unchanged filters keep their original JSON)
+- Host: `vsrm.dev.azure.com` (or `{account}.vsrm.visualstudio.com`) on Azure DevOps Services, the collection URL on Azure DevOps Server (`base_url`)
+- The full pipeline picker (`telescope/builds.lua`) appends them (`[release]`, fetched once a session); classic build pipelines are tagged `[classic]` (`classic` in the repository cache, from `process.type == 1`)
 
 **Live log lines** (`lua/workhorse/api/live_logs.lua`)
 - The logs API serves a step's log only once it finished; a running step's lines come from the web UI's SignalR feed (classic ASP.NET SignalR, hub `builddetailhub` at `/_signalr/{project id}/signalr`, long polling through `client.request`: negotiate, connect, start, `WatchBuild(projectId, buildId)`, then `poll` with `messageId` and `groupsToken`), `logConsoleLines` events matched by `stepRecordId`
@@ -138,6 +147,8 @@ repository and identity caches are locksmith caches of the `workhorse` namespace
 - `:Workhorse libraries` - Libraries (variable groups) screen (also `<leader>wl`)
 - `:Workhorse agents [pool]` - Agent pools screen (also `<leader>wA`)
 - `:Workhorse pipelines settings [id]` / `:Workhorse pipelines variables [id]` - Settings / Variables tab of a pipeline
+- `:Workhorse releases [id]` / `:Workhorse releases new [id]` - Releases of a release pipeline (picked without an id) / its "Create release" form (also `<leader>wd`)
+- `:Workhorse releases pipeline [id]` - Pipeline tab of a release pipeline (stages as a tree, triggers edited with `<CR>`)
 
 ## Development Notes
 

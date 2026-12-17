@@ -5,7 +5,10 @@ local M = {}
 -- without the hidden ones; opts.prompt_title replaces the title, opts.on_select(definition) what
 -- picking one does (default: open its runs). The main pipeline of each repository has a star
 -- (listed first when opts.definitions is given, so <leader>w<M-b> preselects it); <M-CR> makes the
--- selected pipeline the main one of its repository, or no longer main when it already is
+-- selected pipeline the main one of its repository, or no longer main when it already is.
+-- Picking among every pipeline lists the release pipelines too (api/releases.lua, fetched once a
+-- session: added to the open picker when they arrive); a tag names the kind of the release and
+-- classic (designer) pipelines, so typing "release" or "classic" lists those
 function M.pick(opts)
   opts = opts or {}
 
@@ -47,28 +50,32 @@ function M.pick(opts)
       entry_maker = function(def)
         local folder = (def.path or "\\"):gsub("^\\", "")
         local label = folder ~= "" and (folder .. "\\" .. def.name) or def.name
+        local tag = def.kind == "release" and " [release]" or (def.classic and " [classic]" or "")
         return {
           value = def,
-          display = (is_main(cache, def) and "★ " or "  ") .. label,
-          ordinal = label,
+          display = (is_main(cache, def) and "★ " or "  ") .. label .. tag,
+          ordinal = label .. tag,
         }
       end,
     })
   end
 
-  local function show(cache, definitions)
-    if #definitions == 0 then
+  -- `extend(add)`, when given, fetches more pipelines and hands them to add(list) to join the picker
+  local function show(cache, definitions, extend)
+    if #definitions == 0 and not extend then
       vim.notify("Workhorse: No pipelines found", vim.log.levels.WARN)
       return
     end
 
     local picker_opts = vim.tbl_extend("force", {}, opts)
     picker_opts.definitions, picker_opts.prompt_title, picker_opts.on_select = nil, nil, nil
+    local prompt
     pickers.new(picker_opts, {
       prompt_title = opts.prompt_title or "Azure DevOps Pipelines",
       finder = make_finder(cache, definitions),
       sorter = conf.generic_sorter(picker_opts),
       attach_mappings = function(prompt_bufnr, map)
+        prompt = prompt_bufnr
         actions.select_default:replace(function()
           actions.close(prompt_bufnr)
           local selection = action_state.get_selected_entry()
@@ -111,6 +118,36 @@ function M.pick(opts)
         return true
       end,
     }):find()
+    if extend then
+      extend(function(more)
+        if #more == 0 then
+          return
+        end
+        definitions = vim.list_extend(vim.list_slice(definitions), more)
+        local picker = prompt and vim.api.nvim_buf_is_valid(prompt) and action_state.get_current_picker(prompt)
+        if picker then
+          picker:refresh(make_finder(cache, definitions), { reset_prompt = false })
+        end
+      end)
+    end
+  end
+
+  -- The release pipelines, when picking among every pipeline: those listed this session, else
+  -- fetched (quietly: a server or a PAT without Release Management just has none)
+  local releases_api = require("workhorse.api.releases")
+  local function with_releases(definitions)
+    if opts.definitions then
+      return definitions, nil
+    end
+    local listed = releases_api.cached_definitions()
+    if listed then
+      return vim.list_extend(vim.list_slice(definitions), listed), nil
+    end
+    return definitions, function(add)
+      releases_api.list_definitions(function(result)
+        add(result or {})
+      end, { silent = true })
+    end
   end
 
   -- Hidden pipelines (hidden in the All tab of the pipelines screen) are left out
@@ -122,7 +159,7 @@ function M.pick(opts)
       vim.notify("Workhorse: Failed to load pipelines: " .. tostring(err or "unknown error"), vim.log.levels.ERROR)
       return
     end
-    show(cache, repos.visible(cache, opts.definitions))
+    show(cache, with_releases(repos.visible(cache, opts.definitions)))
   end)
 end
 

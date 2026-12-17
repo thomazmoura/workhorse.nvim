@@ -1,6 +1,8 @@
 -- The editable tabs of the screen of one pipeline (its Runs tab is the runs list of
--- builds/init.lua; the tabs are pipeline_screen/tabs.lua): Settings and Variables. Each one is an
--- editable buffer styled like the repository and library screens, the pipeline's name as its
+-- builds/init.lua; the tabs are pipeline_screen/tabs.lua): Settings and Variables, and the
+-- Pipeline tab of a release pipeline (read-only: its artifacts and stages as a tree, <CR> opens
+-- the form of the trigger under the cursor). Each one is a buffer styled like the repository and
+-- library screens, the pipeline's name as its
 -- title (<CR> on it goes to the Runs tab) and the tab's lines under it:
 --
 --   MyApp-CI                                   \Infra · pipelines/ci.yml
@@ -18,6 +20,7 @@ local pinned = require("workhorse.ui.pinned")
 local choices = require("workhorse.ui.choices")
 
 local MODULES = {
+  pipeline = "workhorse.pipeline_screen.release_pipeline",
   settings = "workhorse.pipeline_screen.settings",
   variables = "workhorse.pipeline_screen.variables",
 }
@@ -39,7 +42,12 @@ end
 M.notify = notify
 
 local function module(bufnr)
-  return require(MODULES[infos[bufnr].tab])
+  local info = infos[bufnr]
+  -- A release pipeline has settings of its own (its Variables tab is the build one's)
+  if info.tab == "settings" and require("workhorse.api.releases").owns(info.definition.id) then
+    return require("workhorse.pipeline_screen.release_settings")
+  end
+  return require(MODULES[info.tab])
 end
 
 --- { definition, tab } of the pipeline tab `bufnr`, nil for any other buffer
@@ -59,6 +67,20 @@ local function is_title(bufnr, lnum)
   return (info and line == info.definition.name) or (not line:match("^%s*$") and not line:find(":", 1, true))
 end
 
+-- Run `fn` with buffer `bufnr` modifiable (a read-only tab is only changed by its rendering)
+local function writing(bufnr, fn)
+  local readonly = not vim.bo[bufnr].modifiable
+  vim.bo[bufnr].modifiable = true
+  local ok, err = pcall(fn)
+  if readonly then
+    vim.bo[bufnr].modifiable = false
+    vim.bo[bufnr].modified = false
+  end
+  if not ok then
+    error(err)
+  end
+end
+
 -- Put the title line back when it was deleted or edited (or the pipeline renamed)
 local function ensure_title(bufnr)
   local text = infos[bufnr].definition.name
@@ -66,11 +88,13 @@ local function ensure_title(bufnr)
   if first == text then
     return
   end
-  if is_title(bufnr, 1) then
-    vim.api.nvim_buf_set_lines(bufnr, 0, 1, false, { text })
-  else
-    vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { text })
-  end
+  writing(bufnr, function()
+    if is_title(bufnr, 1) then
+      vim.api.nvim_buf_set_lines(bufnr, 0, 1, false, { text })
+    else
+      vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { text })
+    end
+  end)
 end
 
 --- Lines of the tab (below the title) and the buffer line number before the first one (line i of
@@ -83,7 +107,9 @@ end
 --- Replace the lines of the tab (below the title, put back when it is gone)
 function M.set_content(bufnr, lines)
   ensure_title(bufnr)
-  vim.api.nvim_buf_set_lines(bufnr, 1, -1, false, #lines > 0 and lines or { "" })
+  writing(bufnr, function()
+    vim.api.nvim_buf_set_lines(bufnr, 1, -1, false, #lines > 0 and lines or { "" })
+  end)
 end
 
 --- After the tab was re-rendered: the buffer is modified when it still has changes
@@ -112,17 +138,23 @@ local function draw_rule(bufnr)
   pinned.schedule_refresh(bufnr)
 end
 
--- Right side of the title: the folder, the YAML file (or classic) and the repository
+-- Right side of the title: the folder, the YAML file (or classic, or release pipeline), the
+-- repository and the status when the pipeline is not enabled
 local function title_meta(definition)
   local parts = {}
   if definition.path and definition.path ~= "\\" then
     table.insert(parts, definition.path)
   end
   if definition.loaded then
-    table.insert(parts, definition.yaml_file or "classic pipeline")
+    table.insert(parts, definition.label or definition.yaml_file or "classic pipeline")
     local repo = definition.repository
     if repo and repo.name then
       table.insert(parts, repo.name)
+    end
+    if definition.disabled then
+      table.insert(parts, "disabled")
+    elseif definition.queue_status and definition.queue_status ~= "enabled" then
+      table.insert(parts, definition.queue_status)
     end
   end
   return table.concat(parts, " · ")
@@ -185,16 +217,20 @@ end
 --- the last opened pipeline (:Workhorse resume-build) follow
 function M.renamed(definition)
   require("workhorse.builds").set_definition_name(definition.id, definition.name)
-  local repo = definition.repository or {}
-  require("workhorse.repos").learn_definitions({ {
-    id = definition.id,
-    name = definition.name,
-    path = definition.path,
-    repository_id = repo.type == "TfsGit" and repo.id or nil,
-  } })
+  -- The repository cache only has build pipelines
+  if not require("workhorse.api.releases").owns(definition.id) then
+    local repo = definition.repository or {}
+    require("workhorse.repos").learn_definitions({ {
+      id = definition.id,
+      name = definition.name,
+      path = definition.path,
+      repository_id = repo.type == "TfsGit" and repo.id or nil,
+    } })
+  end
   local session = require("workhorse.session")
   local last = session.get_last_build()
-  if last and tonumber(last.id) == tonumber(definition.id) then
+  -- Compared as text: the ids of release pipelines ("release:<id>") are not numbers
+  if last and tostring(last.id) == tostring(definition.id) then
     session.save_last_build(definition.id, definition.name)
   end
 end
@@ -279,11 +315,17 @@ local function setup_keymaps(bufnr)
   map("<leader>R", function()
     M.refresh(bufnr)
   end, "reload the pipeline tab")
-  -- <CR> goes to the Runs tab on the title; elsewhere it moves down as usual
+  -- <CR> goes to the Runs tab on the title; elsewhere the tab's own action (the Pipeline tab:
+  -- the form of the trigger under the cursor), else it moves down as usual
   map("<CR>", function()
     local count = vim.v.count1
-    if is_title(bufnr, vim.api.nvim_win_get_cursor(0)[1]) then
+    local lnum = vim.api.nvim_win_get_cursor(0)[1]
+    if is_title(bufnr, lnum) then
       return go_runs(bufnr)
+    end
+    local m = module(bufnr)
+    if m.enter then
+      return m.enter(bufnr, lnum)
     end
     vim.cmd("normal! " .. count .. "+")
   end, "runs of the pipeline (on the title)")
@@ -389,14 +431,21 @@ local function create(definition, tab)
   end)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { definition.name, "Loading " .. tab .. "..." })
   vim.bo[bufnr].modified = false
+  if module(bufnr).readonly then
+    vim.bo[bufnr].modifiable = false
+  end
   module(bufnr).attach(bufnr, definition)
   return bufnr
 end
 
---- Open `tab` ("settings" or "variables") of pipeline `id` (its existing buffer, with its pending
+--- Open `tab` ("settings", "variables" or, for a release pipeline, "pipeline") of pipeline `id` (its existing buffer, with its pending
 --- edits, when there is one)
 function M.open(id, name, tab)
   id = tonumber(id) or id
+  if tab == "pipeline" and not require("workhorse.api.releases").owns(id) then
+    notify("Only release pipelines have a Pipeline tab", vim.log.levels.WARN)
+    return
+  end
   local definition = definitions[id]
   if not definition then
     definition = { id = id, name = name or ("Pipeline " .. id), path = "\\" }

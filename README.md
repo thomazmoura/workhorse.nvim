@@ -15,7 +15,8 @@ A NeoVim plugin for editing Azure DevOps work items using an oil.nvim-style buff
 - **Work item details** - Edit the board column, tags and description of a work item, attach and remove files, read its discussion and add comments to it, in a buffer on the right
 - **Tag-based coloring** - Color work item titles based on type and tags
 - **Cursor follows the work item** - Opening another query or refreshing keeps the cursor on the same work item
-- **Pipeline builds** - Browse pipeline runs, stages, jobs, steps and logs, with auto-refresh while a run is in progress; run new builds (with their parameters), cancel running ones, create YAML pipelines and edit their settings and variables (secrets included)
+- **Pipeline builds** - Browse pipeline runs, stages, jobs, steps and logs, with auto-refresh while a run is in progress; run new builds (with their parameters), cancel running ones, create YAML pipelines and edit their settings (enabled, paused or disabled included) and variables (secrets included). Classic (designer) build pipelines are listed with the YAML ones, tagged `[classic]` in the picker
+- **Release pipelines** - Classic release pipelines in the same screens as the builds: their releases, the stages, jobs and tasks of each with their logs, creating releases (with the artifact versions), deploying or cancelling stages, their settings (enabled or disabled) and variables, and their flow as a tree (artifact, then the stages after it) with the stage triggers and the continuous deployment trigger edited in forms
 - **Pull requests** - Browse the pull requests of any repository, create them (also pushing the branch, linking a work item and setting auto-complete in one form), read their description and comments, review delta-style diffs, vote, complete them or set auto-complete
 - **Repositories** - Create, rename and delete the project's repositories from an editable list, and edit their permissions (Security) and branch policies (required reviewers, builds, linked work items...) as text, with every value completed
 - **Libraries** - The project's variable groups as an editable list, each one's variables (secrets included), the pipelines allowed to use it and its security (Reader, User or Administrator roles) edited as text
@@ -329,6 +330,10 @@ In this mode:
 | `:Workhorse pipelines settings [id]` | The Settings tab of a pipeline (default: the pipeline of the current build buffer; see "Settings and Variables of a pipeline") |
 | `:Workhorse pipelines variables [id]` | The Variables tab of a pipeline, secrets included (default: the pipeline of the current build buffer) |
 | `:Workhorse pipelines list` | All the pipelines as an editable tree of folders (All tab): move, rename, create and delete them; and those that ran most recently (Recent tab) |
+| `:Workhorse releases` | Picker of the classic release pipelines, then the releases of the one picked (also `<leader>wd`, see "Release pipelines") |
+| `:Workhorse releases <id>` | The releases of a release pipeline (release definition) by ID |
+| `:Workhorse releases new [id]` | Create a release (default: of the release pipeline of the current buffer, else picked) |
+| `:Workhorse releases pipeline [id]` | The Pipeline tab of a release pipeline: its artifacts and stages as a tree, `<CR>` edits their triggers (default: the current release pipeline, else picked) |
 | `:Workhorse PRs` | Open Telescope picker to select a repository (of any project) and browse its pull requests |
 | `:Workhorse PRs here` | Pull requests of the repository of the working directory |
 | `:Workhorse PRs resume` | Reopen the pull requests of the last opened repository |
@@ -361,6 +366,9 @@ In this mode:
 | All Builds Picker | The pipeline picker: the picked one's runs (`:Workhorse builds`) |
 | Run New Build | A pipeline picker: the "Run new build" form of the picked one |
 | New Pipeline | The "New pipeline" form (`:Workhorse pipelines new`) |
+| Release Pipelines Picker | The release pipeline picker: the picked one's releases (`:Workhorse releases`) |
+| Create Release | The "Create release" form of the current release pipeline, else of the one picked |
+| Release Pipeline Stages | The Pipeline tab (stages and triggers) of the current release pipeline, else of the one picked |
 | PRs of this project | The pull requests of the repository of the working directory (`:Workhorse PRs here`) |
 | Last PRs | The pull requests of the last opened repository (`:Workhorse PRs resume`) |
 | All PRs | The repository picker of the pull requests (`:Workhorse PRs`) |
@@ -1012,6 +1020,7 @@ Repository: Infra
 Branch: release                               [was main]
 YAML file: pipelines/ci.yml                   files of Infra@release
 Queue: Default                                agent queue for jobs without a pool, empty for none
+Status: enabled                               enabled, paused or disabled
 ```
 
 - **Settings** shows the fields of the "New pipeline" form (see "Creating a pipeline") with
@@ -1020,7 +1029,9 @@ Queue: Default                                agent queue for jobs without a poo
   setting as it is, and a name cannot be emptied. Changing the repository puts its default
   branch on the Branch line unless you typed another branch. The repository of a pipeline built
   from another source (GitHub...) and the YAML file of a classic pipeline cannot be changed
-  here; `gw` opens the pipeline on the web.
+  here; `gw` opens the pipeline on the web. **Status** is only on this tab, not on the "New
+  pipeline" form: `enabled`, `paused` (its runs are queued but not started) or `disabled` (it
+  takes no runs). The title shows the status when it is not `enabled`.
 - **Variables** shows one `name: value` line per pipeline variable, sorted by name. Markers
   after the name set its flags: `(secret)` makes it a secret, and `(settable)` lets it be set at
   queue time (the "Run new build" form offers it). Both go in one parenthesis,
@@ -1084,6 +1095,83 @@ Permit CQ to use it in this and future runs?
 
 `<CR>` permits them ("Permit" on the web) and the run carries on. Permitting needs a PAT with the
 **Pipeline Resources (Use and manage)** scope (or full access).
+
+### Release pipelines
+
+Classic release pipelines (release definitions: **Pipelines > Releases** on the web) open in the
+same screens as the build pipelines. `<leader>wd` (`:Workhorse releases`) picks one, and the
+picker of every pipeline (`<leader>w<M-B>`) lists them too, tagged `[release]`, once they load
+in the background. Typing `release` or `classic` in that picker keeps only those.
+
+The runs list of a release pipeline lists its newest releases with their stage pips, and the
+run tree of a release has its stages, each with the deploy phases, jobs and tasks of its latest
+deployment. `<CR>` on a task opens its log, which is polled while the task runs. A stage that
+waits shows why, e.g. `Prod · waiting for approval`, and keeps the release "in progress" (and
+refreshing) until it moves on.
+
+```
+MyApp-Deploy
+   main (16/12 10:00)  ana.souza
+    _MyApp-CI 20261216.3
+                                                          Deploy stage
+                                                     Live watching disabled
+                                                          Cancel deployment
+──────────────────────────────── ◇ ────────────────────────────────
+  ▾  Test                                                          4m
+    ▸  Agent job                                         󰒋 agent-01  4m
+  ▸  Prod · waiting for approval
+```
+
+- **Create release**: the header line of the runs list (and of a finished release's screens, or
+  `<leader>wn`, `:Workhorse releases new`) opens a form with a description and one line per
+  artifact. Typing a version offers the versions the web's "Create a new release" offers, and
+  each line starts on the artifact's default version (on the release's own versions when opened
+  from a release). `<CR>` creates the release after a confirmation, then opens it.
+- **Deploy stage**: `<CR>` on the header line picks one of the stages that are neither deploying
+  nor waiting to, and `<leader>ws` deploys the stage under the cursor (or of the log). Both ask
+  first. This deploys a manual stage, or deploys a stage again (a rollback, on an older release).
+- **Cancel deployment** (`<leader>wx`) cancels every stage that is deploying or waiting to.
+- The Settings tab has `Name`, `Folder`, `Status` (`enabled` or `disabled`, when the server
+  has that setting) and `Description` (line breaks as `\n`). The Variables tab works as for a
+  build pipeline.
+- The **Pipeline** tab (release pipelines only: `Runs │ Pipeline │ Settings │ Variables`, `g2`,
+  `:Workhorse releases pipeline [id]`) shows how a release flows, as a tree: the artifacts first,
+  under the primary one the stages deployed when a release is created or only by hand (their
+  connector muted, `WorkhorseTreeMuted`), and under each stage the stages deployed after it. A
+  stage waiting for several stages shows under each of them (`also after UAT` on the repeats,
+  whose own stages are not repeated). The tab is read-only: `<CR>` on a node opens the form of
+  its trigger, which saves on its own (after listing the changes) and reloads the tree.
+
+```
+MyApp-Deploy
+──────────────────────────────── ◇ ────────────────────────────────
+_MyApp-CI                 build · MyApp-CI · continuous deployment: main
+├─ Dev                    after release · filter _MyApp-CI: main
+│  ├─ QA                  after Dev
+│  │  └─ Prod             after QA, UAT · scheduled weekdays 03:00 UTC
+│  └─ UAT                 after Dev
+│     └─ Prod             also after UAT
+└─ Hotfix                 manual
+```
+
+  - On a **stage**: its pre-deployment trigger only (approvals and gates stay as they are):
+    `Trigger: after release | after stage | manual`, `Stages:` the stages it waits for (completed,
+    a cycle is refused), `Partially succeeded: yes|no`, one `Filter <alias>:` line per build
+    artifact and `Schedule:` (`none`, or `<days> HH:MM [time zone]`: `daily`, `weekdays`,
+    `weekend`, or days like `mon,wed,fri` and ranges like `mon-thu`; the time zone is a Windows
+    id, `UTC` by default). The lines that don't apply to the trigger picked show as ignored.
+  - On a **build artifact**: its continuous deployment trigger, `Enabled: yes|no`, `Branches:`
+    (the builds of these branches create a release; none: any branch) and `Default branch: yes|no`
+    (the build pipeline's default branch).
+  - Branch filters are comma-separated: a branch (completed from the build pipeline's
+    repository; `*` wildcards; a leading `-` excludes it) or `(default)`, followed by build tags
+    as `#tag`, e.g. `main, release/* #approved, -release/old`. A filter left as it was keeps what
+    the server had for it.
+
+Approvals and gates are not handled here: `gb` opens the release on the web. Release pipelines
+need a PAT with the **Release (Read, write, execute & manage)** scope (Read alone lists them).
+On Azure DevOps Services the Release API is on `vsrm.dev.azure.com`; on Azure DevOps Server it
+is on the collection URL itself.
 
 Global keymaps (set by default): `<leader>wb` opens the pipelines of the repository Neovim is in
 (`:Workhorse builds here`: the runs of its `★` main pipeline, or of its only one; a picker of them
@@ -1644,6 +1732,7 @@ wins. HTTPS and SSH remotes both match, with or without the user name.
 | `<leader>w<M-b>` | Picker of the pipelines of this repository, even with a `★` main one (the picker of every pipeline when the repository is not known) |
 | `<leader>w<M-B>` | Picker of every pipeline (`:Workhorse builds`) |
 | `<leader>w<C-b>` | Reopen the last opened pipeline |
+| `<leader>wd` | Picker of the release pipelines (`:Workhorse releases`) |
 | `<leader>wp` | Pull requests of this repository |
 | `<leader>wP` | Pull requests of any repository (picker) |
 | `<leader>w<C-p>` | Reopen the pull requests of the last opened repository |

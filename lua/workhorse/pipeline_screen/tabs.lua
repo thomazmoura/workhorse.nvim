@@ -1,14 +1,24 @@
 -- Tabs of the screen of one pipeline: Runs (its runs list, builds/init.lua), Settings
--- (pipeline_screen/settings.lua) and Variables (pipeline_screen/variables.lua). Each tab is its own
+-- (pipeline_screen/settings.lua) and Variables (pipeline_screen/variables.lua); a release pipeline
+-- also has Pipeline (pipeline_screen/release_pipeline.lua), after Runs. Each tab is its own
 -- buffer, so the pending edits of Settings and Variables survive switching tabs; switching shows
 -- the other buffer in the window. The tabs show in the winbar (clickable), like those of a pull
--- request; <Tab>/<S-Tab> (normal mode) cycle them and g1 g2 g3 jump to one.
+-- request; <Tab>/<S-Tab> (normal mode) cycle them and g1 g2 g3 (g4) jump to one.
 local M = {}
 
 local TABS = { "runs", "settings", "variables" }
-local TAB_LABELS = { runs = "Runs", settings = "Settings", variables = "Variables" }
+local RELEASE_TABS = { "runs", "pipeline", "settings", "variables" }
+local TAB_LABELS = { runs = "Runs", pipeline = "Pipeline", settings = "Settings", variables = "Variables" }
 M.TABS = TABS
 M.TAB_LABELS = TAB_LABELS
+
+--- The tabs of pipeline `id`, in order
+function M.tabs_of(id)
+  if require("workhorse.api.releases").owns(id) then
+    return RELEASE_TABS
+  end
+  return TABS
+end
 
 --- Tab shown by `bufnr`, the pipeline's id and its name; nil when it is not a pipeline tab
 function M.tab_of(bufnr)
@@ -34,12 +44,12 @@ end
 
 function M.winbar()
   local win = vim.g.statusline_winid or vim.api.nvim_get_current_win()
-  local current, _, name = M.tab_of(vim.api.nvim_win_get_buf(win))
+  local current, id, name = M.tab_of(vim.api.nvim_win_get_buf(win))
   if not current then
     return ""
   end
   local parts = {}
-  for i, tab in ipairs(TABS) do
+  for i, tab in ipairs(M.tabs_of(id)) do
     local hl = tab == current and "%#WorkhorsePRTabSel#" or "%#WorkhorsePRTab#"
     table.insert(parts, "%" .. i .. "@v:lua.WorkhorsePipelineTabClick@" .. hl .. " " .. TAB_LABELS[tab] .. " %X")
   end
@@ -60,20 +70,23 @@ function _G.WorkhorsePipelineTabClick(index)
   local win = vim.fn.getmousepos().winid
   if win and win ~= 0 and vim.api.nvim_win_is_valid(win) then
     vim.api.nvim_set_current_win(win)
-    show_from(vim.api.nvim_win_get_buf(win), TABS[index])
+    local bufnr = vim.api.nvim_win_get_buf(win)
+    local _, id = M.tab_of(bufnr)
+    show_from(bufnr, M.tabs_of(id)[index])
   end
 end
 
 local function cycle(bufnr, step)
-  local current = M.tab_of(bufnr)
-  for i, tab in ipairs(TABS) do
+  local current, id = M.tab_of(bufnr)
+  local tabs = M.tabs_of(id)
+  for i, tab in ipairs(tabs) do
     if tab == current then
-      return show_from(bufnr, TABS[(i - 1 + step) % #TABS + 1])
+      return show_from(bufnr, tabs[(i - 1 + step) % #tabs + 1])
     end
   end
 end
 
---- Keymaps shared by the three tabs: switching tabs
+--- Keymaps shared by the tabs: switching tabs
 function M.setup_buffer(bufnr)
   local function map(lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = bufnr, silent = true, desc = "Workhorse: " .. desc })
@@ -84,7 +97,8 @@ function M.setup_buffer(bufnr)
   map("<S-Tab>", function()
     cycle(bufnr, -1)
   end, "previous pipeline tab")
-  for i, tab in ipairs(TABS) do
+  local _, id = M.tab_of(bufnr)
+  for i, tab in ipairs(M.tabs_of(id)) do
     map("g" .. i, function()
       show_from(bufnr, tab)
     end, TAB_LABELS[tab] .. " tab of the pipeline")

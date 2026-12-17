@@ -23,7 +23,9 @@ local short_branch = fields.short_branch
 local function build_lines(initial)
   local lines = { "New pipeline" }
   for _, field in ipairs(FIELDS) do
-    table.insert(lines, field.key .. ": " .. ((initial or {})[field.id] or field.value))
+    if not field.edit_only then
+      table.insert(lines, field.key .. ": " .. ((initial or {})[field.id] or field.value))
+    end
   end
   table.insert(lines, "")
   return lines

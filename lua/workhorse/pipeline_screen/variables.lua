@@ -14,6 +14,7 @@ local M = {}
 
 local screen = require("workhorse.pipeline_screen")
 local builds_api = require("workhorse.api.builds")
+local releases_api = require("workhorse.api.releases")
 local variable_lines = require("workhorse.ui.variable_lines")
 
 local ns = vim.api.nvim_create_namespace("workhorse_pipeline_variables")
@@ -25,6 +26,11 @@ local FLAG_CHOICES = { "(secret): ", "(settable): ", "(secret, settable): " }
 
 -- Per-buffer state: { definition (shared with the screen), loading, loaded, saving }
 local buffers = {}
+
+-- The API of the pipeline: a release pipeline's variables have the same shape as a build one's
+local function api_for(id)
+  return releases_api.owns(id) and releases_api or builds_api
+end
 
 local function current(state)
   return state.definition.variables or {}
@@ -91,7 +97,7 @@ end
 local function load(bufnr)
   local state = buffers[bufnr]
   state.loading = true
-  builds_api.get_definition_full(state.definition.id, function(fresh, err)
+  api_for(state.definition.id).get_definition_full(state.definition.id, function(fresh, err)
     if not buffers[bufnr] or not vim.api.nvim_buf_is_valid(bufnr) then
       return
     end
@@ -131,7 +137,7 @@ function M.prepare(bufnr)
   local definition = state.definition
   local function apply(callback)
     state.saving = true
-    builds_api.update_definition(definition.id, function(data)
+    api_for(definition.id).update_definition(definition.id, function(data)
       data.variables = variables_body(changes.variables)
     end, function(updated, err)
       state.saving = false

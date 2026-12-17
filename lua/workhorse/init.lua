@@ -223,11 +223,97 @@ function M.recent_pipelines()
   require("workhorse.pipelines.tabs").show("recent")
 end
 
+-- Fuzzy-pick a release pipeline (classic release definition), then open its releases
+function M.pick_release()
+  require("workhorse.builds").pick_releases()
+end
+
+-- Open the releases of release pipeline `id` (its number, or "release:<id>")
+function M.open_releases(id, name)
+  local releases_api = require("workhorse.api.releases")
+  local number = releases_api.number(tonumber(id) or id)
+  if not number then
+    vim.notify("Workhorse: Not a release pipeline id: " .. tostring(id), vim.log.levels.ERROR)
+    return
+  end
+  require("workhorse.builds").open_runs(releases_api.PREFIX .. number, name)
+end
+
+-- Open the "Create release" form of release pipeline `id`: by default the one of the current
+-- buffer, else the one picked
+function M.new_release(id)
+  if not check_config() then
+    return
+  end
+  local releases_api = require("workhorse.api.releases")
+  local new_release = require("workhorse.releases.new_release")
+  if id then
+    local number = releases_api.number(tonumber(id) or id)
+    if not number then
+      vim.notify("Workhorse: Not a release pipeline id: " .. tostring(id), vim.log.levels.ERROR)
+      return
+    end
+    return new_release.open(releases_api.PREFIX .. number)
+  end
+  local current, name = require("workhorse.builds").definition_of()
+  if not current then
+    local _, tab_id, tab_name = require("workhorse.pipeline_screen.tabs").tab_of(vim.api.nvim_get_current_buf())
+    current, name = tab_id, tab_name
+  end
+  if releases_api.owns(current) then
+    return new_release.open(current, name)
+  end
+  require("workhorse.builds").pick_releases({
+    prompt_title = "Create a release of",
+    on_select = function(definition)
+      new_release.open(definition.id, definition.name)
+    end,
+  })
+end
+
+-- Open the Pipeline tab (artifacts and stages as a tree, their triggers edited with <CR>) of
+-- release pipeline `id`: by default the one of the current buffer, else the one picked
+function M.release_pipeline(id)
+  if not check_config() then
+    return
+  end
+  local releases_api = require("workhorse.api.releases")
+  local function open(definition_id, name)
+    require("workhorse.pipeline_screen").open(definition_id, name, "pipeline")
+  end
+  if id then
+    local number = releases_api.number(tonumber(id) or id)
+    if not number then
+      vim.notify("Workhorse: Not a release pipeline id: " .. tostring(id), vim.log.levels.ERROR)
+      return
+    end
+    return open(releases_api.PREFIX .. number)
+  end
+  local current, name = require("workhorse.builds").definition_of()
+  if not current then
+    local _, tab_id, tab_name = require("workhorse.pipeline_screen.tabs").tab_of(vim.api.nvim_get_current_buf())
+    current, name = tab_id, tab_name
+  end
+  if releases_api.owns(current) then
+    return open(current, name)
+  end
+  require("workhorse.builds").pick_releases({
+    prompt_title = "Stages of",
+    on_select = function(definition)
+      open(definition.id, definition.name)
+    end,
+  })
+end
+
 -- Fuzzy-pick a pipeline, then open its "Run new build" form
 function M.pick_new_build()
   require("workhorse.builds").pick({
     prompt_title = "Run new build of",
     on_select = function(definition)
+      -- A release pipeline (listed with the others) creates a release
+      if definition.kind == "release" then
+        return require("workhorse.releases.new_release").open(definition.id, definition.name)
+      end
       require("workhorse.builds.new_run").open(definition.id, definition.name)
     end,
   })

@@ -260,6 +260,8 @@ function M.learn_definitions(definitions, complete)
         path = d.path or (old and old.path) or "\\",
         -- A run's repository is not known for other sources: the cached one stays
         repository_id = d.repository_id or (not complete and old and old.repository_id) or nil,
+        -- Only the full list knows which pipelines are classic: kept from the cache otherwise
+        classic = d.classic or (d.classic == nil and old and old.classic) or nil,
       }
       by_id[d.id] = new
       if not old then

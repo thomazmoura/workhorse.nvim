@@ -34,11 +34,13 @@ function M.prefix(level)
 end
 
 --- Guides of `lines`: { [lnum] = text }, for the lines indented with spaces. `boundary(line)`
---- tells the lines that end every tree (section headers); blank lines are skipped
+--- tells the lines that end every tree (section headers); blank lines are skipped. The second
+--- result has the same guides as { [lnum] = { segment } }, one segment per level (the last one
+--- the line's own connector)
 function M.compute(lines, boundary)
   local parse_indent = require("workhorse.buffer_tree.parser").parse_indent
   local g, width = glyphs()
-  local result = {}
+  local result, segments = {}, {}
   -- [level] = a line at that level follows, before any less indented line
   local has_next = {}
   for lnum = #lines, 1, -1 do
@@ -55,6 +57,7 @@ function M.compute(lines, boundary)
         end
         parts[level] = has_next[level] and g.branch or g.last
         result[lnum] = table.concat(parts)
+        segments[lnum] = parts
       end
       has_next[level] = true
       for depth in pairs(has_next) do
@@ -64,20 +67,32 @@ function M.compute(lines, boundary)
       end
     end
   end
-  return result
+  return result, segments
 end
 
---- Draw the guides of the buffer (opts.boundary as in M.compute)
+--- Draw the guides of the buffer (opts.boundary as in M.compute). opts.muted(lnum): whether the
+--- line's own connector (├─ or └─, not the │ of its ancestors) is drawn muted
+--- (WorkhorseTreeMuted), e.g. a stage that never deploys on its own
 function M.draw(bufnr, opts)
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
   local hl = config.get().tree_indent_hl
   if not hl or hl == "" then
     hl = "NonText"
   end
+  local muted = opts and opts.muted
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-  for lnum, text in pairs(M.compute(lines, opts and opts.boundary)) do
+  local texts, segments = M.compute(lines, opts and opts.boundary)
+  for lnum, text in pairs(texts) do
+    local chunks = { { text, hl } }
+    if muted and muted(lnum) then
+      local parts = segments[lnum]
+      chunks = { { parts[#parts], "WorkhorseTreeMuted" } }
+      if #parts > 1 then
+        table.insert(chunks, 1, { table.concat(parts, "", 1, #parts - 1), hl })
+      end
+    end
     vim.api.nvim_buf_set_extmark(bufnr, ns, lnum - 1, 0, {
-      virt_text = { { text, hl } },
+      virt_text = chunks,
       virt_text_pos = "overlay",
       hl_mode = "combine",
     })

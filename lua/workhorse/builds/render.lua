@@ -1,6 +1,7 @@
 local M = {}
 
 local builds_api = require("workhorse.api.builds")
+local releases_api = require("workhorse.api.releases")
 local config = require("workhorse.config")
 
 local ns = vim.api.nvim_create_namespace("workhorse_builds")
@@ -281,8 +282,10 @@ local add_separator = M.add_separator
 -- a "nav" item linking back to the buffer of its level. `machine`: the agent the run (or the
 -- job of the path) ran on, shown after the author. `rerun` offers rerunning a stage
 -- of the finished run (the run tree picks which, a log reruns its own); `permit`, permitting the
--- pipeline to use the resources a stage of the running run waits for.
-local function add_header(view, definition_name, run, path, width, live, rerun, permit, machine)
+-- pipeline to use the resources a stage of the running run waits for. `release`: the pipeline is a
+-- release pipeline (api/releases.lua), whose runs are releases: they are created, and their stages
+-- deployed (`rerun`: a stage can be, also while another one deploys)
+local function add_header(view, definition_name, run, path, width, live, rerun, permit, machine, release)
   local title = definition_name
   add_line(view, { { title, "WorkhorseBuildHeader" } }, { kind = "nav", target = "runs" })
   if run then
@@ -297,19 +300,26 @@ local function add_header(view, definition_name, run, path, width, live, rerun, 
   end
   -- The runs list offers queuing a new run; <CR> on the line opens the form
   if not run then
-    add_line(view, { { "" } }, { kind = "nav", target = "new_run" }, { { " Run new build", "WorkhorseBuildRunning" } })
+    add_line(view, { { "" } }, { kind = "nav", target = "new_run" },
+      { { release and " Create release" or " Run new build", "WorkhorseBuildRunning" } })
   end
   if run and builds_api.is_completed(run.status) then
     -- A finished run offers queuing it again with the same values, and a failed one
-    -- rerunning its failed jobs
-    add_line(view, { { "" } }, { kind = "nav", target = "run_again" }, { { " Run new", "WorkhorseBuildRunning" } })
-    if run.result == "failed" then
+    -- rerunning its failed jobs (a release, creating another one, or deploying a stage again)
+    add_line(view, { { "" } }, { kind = "nav", target = "run_again" },
+      { { release and " Create release" or " Run new", "WorkhorseBuildRunning" } })
+    if run.result == "failed" and not release then
       add_line(view, { { "" } }, { kind = "nav", target = "retry" }, { { " Rerun failed jobs", "WorkhorseBuildRetry" } })
     end
     if rerun then
-      add_line(view, { { "" } }, { kind = "nav", target = "rerun_stage" }, { { " Rerun stage", "WorkhorseBuildRetry" } })
+      add_line(view, { { "" } }, { kind = "nav", target = "rerun_stage" },
+        { { release and " Deploy stage" or " Rerun stage", "WorkhorseBuildRetry" } })
     end
   elseif run then
+    -- The other stages of a release can be deployed while one deploys
+    if release and rerun then
+      add_line(view, { { "" } }, { kind = "nav", target = "rerun_stage" }, { { " Deploy stage", "WorkhorseBuildRetry" } })
+    end
     -- A stage waits for a pipeline permission: <CR> on the line lists the resources to permit
     if permit then
       add_line(view, { { "" } }, { kind = "nav", target = "permit" },
@@ -325,7 +335,8 @@ local function add_header(view, definition_name, run, path, width, live, rerun, 
     if run.status == "cancelling" then
       add_line(view, { { "" } }, nil, { { " Cancelling…", "WorkhorseBuildMeta" } })
     else
-      add_line(view, { { "" } }, { kind = "nav", target = "cancel" }, { { " Cancel build", "WorkhorseBuildFailed" } })
+      add_line(view, { { "" } }, { kind = "nav", target = "cancel" },
+        { { release and " Cancel deployment" or " Cancel build", "WorkhorseBuildFailed" } })
     end
   end
 end
@@ -337,10 +348,10 @@ end
 -- `pips`: the stage pips known so far, by run id; `machines`: the machines of their running jobs;
 -- `repo_pipelines`: offer the picker of the other pipelines of the repository Neovim is in;
 -- `more`: older runs were left out, an empty last line offers loading them ("loading": they are
--- on their way)
-function M.render_runs(definition_name, runs, width, pips, machines, repo_pipelines, more)
+-- on their way); `release`: the runs are releases of a release pipeline
+function M.render_runs(definition_name, runs, width, pips, machines, repo_pipelines, more, release)
   local view = new_view()
-  add_header(view, definition_name, nil, nil, width)
+  add_header(view, definition_name, nil, nil, width, nil, nil, nil, nil, release)
   if repo_pipelines then
     add_line(view, { { "" } }, { kind = "nav", target = "repo_pipelines" },
       { { " Open other pipelines of this project", "WorkhorseBuildMeta" } })
@@ -356,7 +367,7 @@ function M.render_runs(definition_name, runs, width, pips, machines, repo_pipeli
     -- Its text is virtual, so it never ends up in yanks or searches; <CR> on it loads more
     add_line(view, { { "" } }, { kind = "nav", target = "load_more" }, {
       more == "loading" and { "\u{f110} Loading…", "WorkhorseBuildMeta" } -- nf-fa-spinner
-        or { "\u{f063} Load more builds...", "WorkhorseBuildRunning" }, -- nf-fa-arrow_down
+        or { release and "\u{f063} Load more releases..." or "\u{f063} Load more builds...", "WorkhorseBuildRunning" }, -- nf-fa-arrow_down
     })
   end
   return view
@@ -424,8 +435,11 @@ function M.render_stages(run, records, width, expanded, live)
   end
   -- A finished run offers picking one of its stages to rerun (e.g. its deploy, for a rollback)
   -- The run info line names the machine only when the whole run ran on one; else each job line does
-  add_header(view, definition_of(run), run, nil, width, live, #builds_api.rerunnable_stages(records) > 0,
-    next(waiting) ~= nil, builds_api.run_machine(records))
+  -- A release offers deploying one of its stages instead
+  local rerun = run.release and #releases_api.deployable_stages(records) > 0
+    or (not run.release and #builds_api.rerunnable_stages(records) > 0)
+  add_header(view, definition_of(run), run, nil, width, live, rerun, next(waiting) ~= nil,
+    builds_api.run_machine(records), run.release)
   add_separator(view, width)
   local stages = builds_api.stages(records)
   local issues = builds_api.run_issues(run, records)
@@ -467,11 +481,13 @@ end
 -- pipeline permission
 function M.render_log_header(run, stage, job, step, width, live, permit)
   local view = new_view()
-  -- The log's stage can be rerun (classic pipelines pass a phase, which cannot)
-  local rerun = stage ~= nil and builds_api.can_rerun_stage(stage)
+  -- The log's stage can be rerun (classic pipelines pass a phase, which cannot), or deployed (a
+  -- release's)
+  local rerun = stage ~= nil
+    and (run.release and releases_api.can_deploy(stage) or (not run.release and builds_api.can_rerun_stage(stage)))
   local machine = (job and job.workerName ~= "" and job.workerName) or (step and step.workerName ~= "" and step.workerName)
     or nil
-  add_header(view, definition_of(run), run, { stage, job, step }, width, live, rerun, permit, machine)
+  add_header(view, definition_of(run), run, { stage, job, step }, width, live, rerun, permit, machine, run.release)
   add_separator(view, width)
   return view
 end

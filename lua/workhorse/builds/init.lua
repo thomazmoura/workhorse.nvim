@@ -1,6 +1,7 @@
 local M = {}
 
 local builds_api = require("workhorse.api.builds")
+local releases_api = require("workhorse.api.releases")
 local live_logs = require("workhorse.api.live_logs")
 local render = require("workhorse.builds.render")
 local cache = require("workhorse.cache")
@@ -13,6 +14,12 @@ local views = {}
 local buffers_by_key = {}
 
 local loaders = {}
+
+-- The API of a pipeline or run id: release pipelines and their releases ("release:<id>",
+-- api/releases.lua) answer the same calls as the build ones
+local function api_for(id)
+  return releases_api.owns(id) and releases_api or builds_api
+end
 
 -- Live watching mode (global): "off"; "completed", the run tree and log views follow the latest
 -- step with an uploaded log; "streaming", they also follow (and open) the running step, its lines
@@ -96,6 +103,9 @@ function M.definition_url(definition_id)
   local cfg = config.get()
   if not definition_id or not cfg.server_url then
     return nil
+  end
+  if releases_api.owns(definition_id) then
+    return releases_api.definition_url(definition_id)
   end
   return cfg.server_url .. "/" .. cfg.project .. "/_build?definitionId=" .. definition_id
 end
@@ -208,15 +218,16 @@ local function apply_view(bufnr, view)
   state.cursor_placed = true
 end
 
--- Timeline of a run, served from cache once the run has completed
+-- Timeline of a run, served from cache once the run has completed. A completed release can still
+-- deploy a stage: its key holds its last change (its finish_time), so a change misses the cache
 local function fetch_timeline(run, callback, opts)
-  local key = "build_timeline:" .. run.id
+  local key = "build_timeline:" .. run.id .. (run.release and ("@" .. tostring(run.finish_time)) or "")
   local cached = cache.get(key)
   if cached then
     callback(cached)
     return
   end
-  builds_api.get_timeline(run.id, function(records, err)
+  api_for(run.id).get_timeline(run.id, function(records, err)
     if records and builds_api.is_completed(run.status) then
       cache.set(key, records)
     end
@@ -376,7 +387,7 @@ local function render_runs(bufnr)
   local name = ctx.definition_name or ("Pipeline " .. ctx.definition_id)
   local more = ctx.loading_more and "loading" or ctx.more
   apply_view(bufnr, render.render_runs(name, ctx.runs, view_width(bufnr), ctx.pips, ctx.machines,
-    ctx.repo_pipelines ~= nil, more))
+    ctx.repo_pipelines ~= nil, more, releases_api.owns(ctx.definition_id)))
   load_commit_titles(bufnr, ctx.runs)
   for lnum, item in pairs(state.items or {}) do
     if item.kind == "run" then
@@ -458,7 +469,7 @@ loaders.runs = function(bufnr, opts)
   local ctx = state.ctx
   -- Runs listed: builds.top, grown by the "Load more builds..." line (ctx.top)
   local top = ctx.top or config.get().builds.top
-  builds_api.list_runs(ctx.definition_id, function(runs, err)
+  api_for(ctx.definition_id).list_runs(ctx.definition_id, function(runs, err)
     if err or not runs then
       if ctx.loading_more then
         -- The list stays as it was, and so does its size
@@ -486,7 +497,9 @@ loaders.runs = function(bufnr, opts)
     end
     if not previous then
       require("workhorse.session").save_last_build(ctx.definition_id, ctx.definition_name)
-      load_repo_pipelines(bufnr)
+      if not releases_api.owns(ctx.definition_id) then
+        load_repo_pipelines(bufnr)
+      end
     end
     ctx.runs = runs
     ctx.pips = ctx.pips or {}
@@ -578,10 +591,11 @@ local function load_run_and_timeline(bufnr, opts, on_loaded)
     end, silent)
   end
 
-  if builds_api.is_completed(ctx.run.status) then
+  -- A completed release may deploy again: it is fetched anyway
+  if builds_api.is_completed(ctx.run.status) and not ctx.run.release then
     with_run(ctx.run)
   else
-    builds_api.get_build(ctx.run.id, function(run, err)
+    api_for(ctx.run.id).get_build(ctx.run.id, function(run, err)
       if err or not run then
         return load_error(bufnr, "run", err, opts)
       end
@@ -671,7 +685,7 @@ local function refresh_run(bufnr, opts, callback)
   if builds_api.is_completed(ctx.run.status) then
     return callback()
   end
-  builds_api.get_build(ctx.run.id, function(run)
+  api_for(ctx.run.id).get_build(ctx.run.id, function(run)
     if run and views[bufnr] then
       views[bufnr].ctx.run = run
     end
@@ -724,7 +738,8 @@ end
 function update_live_feed(bufnr)
   local state = views[bufnr]
   local ctx = state.ctx
-  local wanted = streaming() and not ctx.step_done
+  -- Releases have no live feed: their logs are only polled
+  local wanted = streaming() and not ctx.step_done and not ctx.run.release
     and not builds_api.is_completed(ctx.run.status)
   if wanted and not state.unsubscribe_live then
     state.unsubscribe_live = live_logs.subscribe(ctx.run, ctx.step.id, function(lines)
@@ -752,7 +767,7 @@ local function append_log(bufnr, opts, done)
     set_polling(bufnr, keep_polling(bufnr, done))
     return
   end
-  builds_api.get_log(ctx.run.id, ctx.log_id, function(lines, err)
+  api_for(ctx.run.id).get_log(ctx.run.id, ctx.log_id, function(lines, err)
     if not finish(bufnr) then
       return
     end
@@ -845,7 +860,7 @@ loaders.log = function(bufnr, opts)
       return append_log(bufnr, opts, true)
     end
     -- Check the step state first, so the final fetch after completion gets the tail
-    builds_api.get_timeline(ctx.run.id, function(records, err)
+    api_for(ctx.run.id).get_timeline(ctx.run.id, function(records, err)
       if err or not records then
         return load_error(bufnr, "timeline", err, opts)
       end
@@ -1047,8 +1062,13 @@ local function select_item(bufnr)
         M.pick_stage_to_rerun(bufnr)
       end
     elseif item.target == "runs" and state.kind == "runs" then
-      -- The title of the runs list: the pipelines list, on this pipeline
-      require("workhorse.pipelines").open_at(ctx.definition_id)
+      -- The title of the runs list: the pipelines list, on this pipeline (the release pipelines
+      -- picker for a release pipeline)
+      if releases_api.owns(ctx.definition_id) then
+        M.pick_releases()
+      else
+        require("workhorse.pipelines").open_at(ctx.definition_id)
+      end
     elseif item.target == state.kind then
       return
     elseif item.target == "runs" then
@@ -1084,7 +1104,8 @@ end
 
 -- Logs page of a timeline record (stage: the run itself)
 local function record_url(run_url, record)
-  if not record or record.type == "Stage" then
+  -- A release's page: its stages and their logs are reached from there
+  if not record or record.type == "Stage" or (record.id and tostring(record.id):match("^%a+:")) then
     return run_url
   end
   if record.type == "Task" then
@@ -1324,6 +1345,33 @@ function M.pick_repo_pipelines(repo, definitions)
   M.pick({ definitions = definitions, prompt_title = "Pipelines of " .. repo.name })
 end
 
+-- Fuzzy-pick a release pipeline (classic release definition), then open its releases.
+-- opts.on_select(definition) replaces opening them, opts.prompt_title the title
+function M.pick_releases(opts)
+  if not check_config() then
+    return
+  end
+  opts = opts or {}
+  local done = require("workhorse.progress").start("Loading the release pipelines")
+  releases_api.list_definitions(function(definitions, err)
+    done(err ~= nil)
+    if not definitions then
+      vim.notify("Workhorse: Failed to load the release pipelines: " .. tostring(err or "unknown error"),
+        vim.log.levels.ERROR)
+      return
+    end
+    if #definitions == 0 then
+      vim.notify("Workhorse: This project has no release pipelines", vim.log.levels.INFO)
+      return
+    end
+    M.pick({
+      definitions = definitions,
+      prompt_title = opts.prompt_title or "Release pipelines",
+      on_select = opts.on_select,
+    })
+  end)
+end
+
 function M.open_runs(definition_id, definition_name, focus_run_id)
   if not check_config() then
     return
@@ -1468,7 +1516,13 @@ function M.new_run(definition_id, bufnr)
       return
     end
     local name = ctx.definition_name or (ctx.run and ctx.run.definition_name)
+    if releases_api.owns(definition_id) then
+      return require("workhorse.releases.new_release").open(definition_id, name)
+    end
     return require("workhorse.builds.new_run").open(definition_id, name)
+  end
+  if releases_api.owns(definition_id) then
+    return require("workhorse.releases.new_release").open(definition_id)
   end
   require("workhorse.builds.new_run").open(definition_id)
 end
@@ -1483,6 +1537,10 @@ function M.run_again(bufnr)
   if not run then
     vim.notify("Workhorse: No run under the cursor", vim.log.levels.WARN)
     return
+  end
+  -- A release: a new one, with the description it was created with
+  if run.release then
+    return require("workhorse.releases.new_release").open(run.definition_id, run.definition_name, run)
   end
   require("workhorse.builds.new_run").open(run.definition_id, run.definition_name, run)
 end
@@ -1520,6 +1578,11 @@ function M.retry(bufnr)
     return
   end
   local label = "#" .. (run.build_number or run.id)
+  if run.release then
+    vim.notify("Workhorse: A release has no failed jobs to rerun: deploy its stage again (<leader>ws)",
+      vim.log.levels.INFO)
+    return
+  end
   if run.result ~= "failed" then
     vim.notify("Workhorse: Run " .. label .. " has not failed", vim.log.levels.INFO)
     return
@@ -1550,6 +1613,29 @@ local function stage_under_cursor(bufnr)
     record = ctx.stage
   end
   return record
+end
+
+-- Deploy `stage` of release `run` (again, when it was deployed), after confirming, then watch it
+local function deploy_stage(bufnr, run, stage)
+  local label = run.build_number or run.id
+  local name = stage.name:gsub(" · .*$", "")
+  if vim.fn.confirm("Deploy stage '" .. name .. "' of " .. label .. "?", "&Ok\n&Cancel", 1) ~= 1 then
+    return
+  end
+  releases_api.deploy(run.id, stage, function(ok, err)
+    if not ok then
+      vim.notify("Workhorse: Failed to deploy the stage: " .. (err or "unknown error"), vim.log.levels.ERROR)
+      return
+    end
+    vim.notify("Workhorse: Deploying stage " .. name .. " of " .. label, vim.log.levels.INFO)
+    releases_api.get_build(run.id, function(updated)
+      if not updated then
+        updated = vim.deepcopy(run)
+        updated.status, updated.result = "inProgress", nil
+      end
+      watch_attempt(bufnr, run, updated)
+    end, { silent = true })
+  end)
 end
 
 -- Rerun `stage` (with all its jobs) of `run` as a new attempt of the run, after confirming,
@@ -1593,6 +1679,17 @@ function M.rerun_stage(bufnr)
   if not stage and state.kind == "stages" then
     return M.pick_stage_to_rerun(bufnr)
   end
+  -- A release deploys its stages
+  if run.release then
+    if not stage or stage.type ~= "Stage" then
+      vim.notify("Workhorse: No stage under the cursor", vim.log.levels.WARN)
+    elseif not releases_api.can_deploy(stage) then
+      vim.notify("Workhorse: Stage " .. stage.name .. " is deploying or waiting to", vim.log.levels.INFO)
+    else
+      deploy_stage(bufnr, run, stage)
+    end
+    return
+  end
   if not stage or stage.type ~= "Stage" or not stage.identifier then
     -- Classic pipelines have phases instead of stages, which cannot be rerun on their own
     vim.notify("Workhorse: No stage under the cursor", vim.log.levels.WARN)
@@ -1614,20 +1711,24 @@ function M.pick_stage_to_rerun(bufnr)
     vim.notify("Workhorse: Open a run to rerun one of its stages", vim.log.levels.WARN)
     return
   end
-  local stages = builds_api.rerunnable_stages(ctx.records)
+  local run = ctx.run
+  local stages = run.release and releases_api.deployable_stages(ctx.records) or builds_api.rerunnable_stages(ctx.records)
   if #stages == 0 then
-    vim.notify("Workhorse: This run has no finished stage to rerun", vim.log.levels.INFO)
+    vim.notify(run.release and "Workhorse: This release has no stage to deploy (they are deploying or waiting to)"
+      or "Workhorse: This run has no finished stage to rerun", vim.log.levels.INFO)
     return
   end
-  local run = ctx.run
   vim.ui.select(stages, {
-    prompt = "Rerun stage of run #" .. (run.build_number or run.id),
+    prompt = run.release and ("Deploy stage of " .. (run.build_number or run.id))
+      or ("Rerun stage of run #" .. (run.build_number or run.id)),
     format_item = function(stage)
       local icon = builds_api.status_icon(stage.state, stage.result)
       return icon .. " " .. stage.name
     end,
   }, function(stage)
-    if stage then
+    if stage and run.release then
+      deploy_stage(bufnr, run, stage)
+    elseif stage then
       rerun_stage(bufnr, run, stage)
     end
   end)
@@ -1712,11 +1813,13 @@ function M.cancel(bufnr)
     vim.notify("Workhorse: Run #" .. (run.build_number or run.id) .. " is not running", vim.log.levels.INFO)
     return
   end
-  local prompt = "Cancel run #" .. (run.build_number or run.id) .. " of " .. (run.definition_name or "this pipeline") .. "?"
-  if vim.fn.confirm(prompt, "&Cancel build\n&Keep running", 1) ~= 1 then
+  local prompt = run.release
+      and ("Cancel the deployments of " .. (run.build_number or run.id) .. " of " .. (run.definition_name or "this pipeline") .. "?")
+    or ("Cancel run #" .. (run.build_number or run.id) .. " of " .. (run.definition_name or "this pipeline") .. "?")
+  if vim.fn.confirm(prompt, run.release and "&Cancel deployments\n&Keep running" or "&Cancel build\n&Keep running", 1) ~= 1 then
     return
   end
-  builds_api.cancel_build(run.id, function(updated, err)
+  api_for(run.id).cancel_build(run.id, function(updated, err)
     if err then
       vim.notify("Workhorse: Failed to cancel run: " .. err, vim.log.levels.ERROR)
       return
@@ -1787,6 +1890,11 @@ function M.permit(bufnr)
     return
   end
   local label = "#" .. (run.build_number or run.id)
+  if run.release then
+    vim.notify("Workhorse: Releases wait for approvals, not pipeline permissions (gb opens the release on the web)",
+      vim.log.levels.INFO)
+    return
+  end
   if builds_api.is_completed(run.status) then
     vim.notify("Workhorse: Run " .. label .. " is not running", vim.log.levels.INFO)
     return

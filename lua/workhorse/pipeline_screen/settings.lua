@@ -7,8 +7,9 @@
 --   Branch: main
 --   YAML file: pipelines/ci.yml
 --   Queue: Default
+--   Status: enabled
 --
--- A changed value shows what it was ("[was ...]"); a missing line keeps the setting as it is.
+-- Status is enabled, paused (runs are queued, not started) or disabled (no runs). A changed value shows what it was ("[was ...]"); a missing line keeps the setting as it is.
 -- The repository of a pipeline built from another source (GitHub...) and the YAML file of a
 -- classic pipeline cannot be changed here (gw opens the pipeline on the web). Saving lists the
 -- changes, then puts the definition back with them (api/builds.lua update_definition).
@@ -39,6 +40,7 @@ local function originals(definition)
     branch = short_branch(repo.default_branch),
     yaml = definition.yaml_file or "",
     queue = definition.queue and definition.queue.name or "",
+    status = definition.queue_status or "enabled",
   }
 end
 
@@ -53,7 +55,7 @@ local function comparable(id, value)
     return fields.normalize_folder(value):lower()
   elseif id == "yaml" then
     return (value:gsub("^/", ""))
-  elseif id == "repository" or id == "queue" then
+  elseif id == "repository" or id == "queue" or id == "status" then
     return value:lower()
   elseif id == "branch" then
     return short_branch(value)
@@ -153,6 +155,8 @@ local function apply_changes(data, changes)
       end
     elseif change.id == "queue" then
       data.queue = value and { id = value.id, name = value.name } or vim.NIL
+    elseif change.id == "status" then
+      data.queueStatus = value
     end
   end
   -- A new repository gets the typed branch, even when the Branch line did not change

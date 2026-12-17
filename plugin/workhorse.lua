@@ -30,7 +30,18 @@ vim.api.nvim_create_user_command("Workhorse", function(opts)
   elseif cmd == "pipelines" and args[2] == "list" then
     require("workhorse").list_pipelines()
   elseif cmd == "pipelines" and (args[2] == "settings" or args[2] == "variables") then
-    require("workhorse").pipeline_tab(args[2], args[3] and tonumber(args[3]))
+    -- A release pipeline is "release:<id>"
+    require("workhorse").pipeline_tab(args[2], args[3] and (tonumber(args[3]) or args[3]))
+  elseif cmd == "releases" and args[2] == "new" then
+    require("workhorse").new_release(args[3])
+  elseif cmd == "releases" and args[2] == "pipeline" then
+    require("workhorse").release_pipeline(args[3])
+  elseif cmd == "releases" then
+    if args[2] then
+      require("workhorse").open_releases(args[2])
+    else
+      require("workhorse").pick_release()
+    end
   elseif cmd == "builds" then
     if args[2] then
       require("workhorse").open_builds(args[2])
@@ -89,6 +100,9 @@ Workhorse commands:
   :Workhorse pipelines list - Recent pipelines, and all of them as a tree of folders
   :Workhorse pipelines settings [id] - Settings of a pipeline (default: the current one)
   :Workhorse pipelines variables [id] - Variables of a pipeline (default: the current one)
+  :Workhorse releases [id] - Releases of a classic release pipeline (or picker if no id)
+  :Workhorse releases new [id] - Create a release (default: of the current release pipeline, else picked)
+  :Workhorse releases pipeline [id] - Artifacts and stages of a release pipeline as a tree; <CR> edits their triggers
   :Workhorse PRs         - Browse the pull requests of a repository (picker)
   :Workhorse PRs here    - Pull requests of the repository of the working directory
   :Workhorse PRs resume  - Reopen the pull requests of the last repository
@@ -113,8 +127,13 @@ end, {
     if #parts <= 2 then
       return vim.tbl_filter(function(item)
         return item:find(arg_lead, 1, true) == 1
-      end, { "PRs", "agents", "apply", "builds", "identities", "libraries", "live", "menu", "pipelines", "query", "refresh", "repos", "resume",
-        "resume-build", "state", "test" })
+      end, { "PRs", "agents", "apply", "builds", "identities", "libraries", "live", "menu", "pipelines", "query", "refresh",
+        "releases", "repos", "resume", "resume-build", "state", "test" })
+    end
+    if #parts == 3 and parts[2] == "releases" then
+      return vim.tbl_filter(function(item)
+        return item:find(arg_lead, 1, true) == 1
+      end, { "new", "pipeline" })
     end
     if #parts == 3 and parts[2] == "builds" then
       return vim.tbl_filter(function(item)
@@ -197,6 +216,8 @@ local function setup_highlights()
     WorkhorseBuildAuthor = { link = "NonText" },
     WorkhorseBuildMachine = { link = "NonText" },
     WorkhorsePipelineHidden = { link = "Comment" },
+    -- The tree connector of a release stage that only deploys by hand
+    WorkhorseTreeMuted = { link = "NonText" },
     WorkhorseBuildMessage = { link = "Comment" },
     WorkhorseRunKey = { link = "Identifier" },
     WorkhorseRunSection = { link = "Title" },
@@ -288,6 +309,10 @@ end, { silent = true, desc = "Workhorse: Pick any pipeline" })
 vim.keymap.set("n", "<leader>w<C-b>", function()
   require("workhorse").resume_build()
 end, { silent = true, desc = "Workhorse: Resume last pipeline" })
+
+vim.keymap.set("n", "<leader>wd", function()
+  require("workhorse").pick_release()
+end, { silent = true, desc = "Workhorse: Pick a release pipeline (classic releases and deployments)" })
 
 vim.keymap.set("n", "<leader>wp", function()
   require("workhorse").repo_prs()

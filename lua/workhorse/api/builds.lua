@@ -184,7 +184,8 @@ function M.list_definitions(callback)
 end
 
 -- Build definitions of the project with their Azure Repos Git repository:
--- callback({ { id, name, path, repository_id } }) (repository_id nil for other sources)
+-- callback({ { id, name, path, repository_id, classic } }) (repository_id nil for other sources;
+-- classic: a designer pipeline, its process not a YAML file)
 function M.list_definitions_full(callback)
   client.get(project_path("definitions?includeAllProperties=true&queryOrder=definitionNameAscending&api-version=7.1"), {
     on_success = function(data)
@@ -196,6 +197,7 @@ function M.list_definitions_full(callback)
           name = d.name,
           path = type(d.path) == "string" and d.path or "\\",
           repository_id = repo.type == "TfsGit" and type(repo.id) == "string" and repo.id or nil,
+          classic = type(d.process) == "table" and d.process.type == 1 or nil,
         })
       end
       callback(defs)
@@ -484,7 +486,8 @@ end
 
 -- A definition with everything its Settings and Variables tabs edit: callback({ id, name, path,
 -- revision, repository = { id, name, type, default_branch }, yaml_file (nil for classic
--- pipelines), queue = { id, name } or nil, variables = { [name] = { value, secret, settable } } })
+-- pipelines), queue = { id, name } or nil, queue_status ("enabled", "paused" or "disabled"),
+-- variables = { [name] = { value, secret, settable } } })
 -- or callback(nil, err). A secret's value is never sent by the server (nil)
 function M.get_definition_full(definition_id, callback)
   client.get(project_path("definitions/" .. definition_id .. "?api-version=7.1"), {
@@ -513,6 +516,9 @@ function M.get_definition_full(definition_id, callback)
         repository = { id = repo.id, name = repo.name, type = repo.type, default_branch = repo.defaultBranch },
         yaml_file = process.type == 2 and type(process.yamlFilename) == "string" and process.yamlFilename or nil,
         queue = queue and queue.id and { id = queue.id, name = queue.name } or nil,
+        -- Older API versions send the enum's number
+        queue_status = type(data.queueStatus) == "string" and data.queueStatus
+          or ({ [0] = "enabled", [1] = "paused", [2] = "disabled" })[data.queueStatus] or "enabled",
         variables = variables,
       })
     end,
