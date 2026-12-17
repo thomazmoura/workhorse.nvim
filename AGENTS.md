@@ -89,6 +89,9 @@ Workhorse.nvim is an Azure DevOps work item editor for Neovim inspired by oil.nv
 - Host: `vsrm.dev.azure.com` (or `{account}.vsrm.visualstudio.com`) on Azure DevOps Services, the collection URL on Azure DevOps Server (`base_url`)
 - The full pipeline picker (`telescope/builds.lua`) appends them (`[release]`, fetched once a session); classic build pipelines are tagged `[classic]` (`classic` in the repository cache, from `process.type == 1`)
 
+**Log colors** (`lua/workhorse/builds/ansi.lua`, used by `render.lua` `render_log`)
+- ANSI SGR escapes (`ESC[32;1m` … `ESC[0m`, as PowerShell writes them; the ESC byte is optional, a bare `[32;1m` counts) are removed from the log text and drawn as highlights (`WorkhorseAnsi_*` groups created on first use: 16/256/truecolor, bold, italic, underline, reverse); other CSI sequences are dropped. The color state carries across the lines of one batch
+
 **Live log lines** (`lua/workhorse/api/live_logs.lua`)
 - The logs API serves a step's log only once it finished; a running step's lines come from the web UI's SignalR feed (classic ASP.NET SignalR, hub `builddetailhub` at `/_signalr/{project id}/signalr`, long polling through `client.request`: negotiate, connect, start, `WatchBuild(projectId, buildId)`, then `poll` with `messageId` and `groupsToken`), `logConsoleLines` events matched by `stepRecordId`
 - One connection per run shared by its log views (`subscribe(run, step_id, on_lines)` returns the unsubscribe); the log view (`builds/init.lua` `update_live_feed`) subscribes while its step runs, appends the lines (`ctx.live_count`) until the uploaded log replaces them; only in the `"streaming"` live watching mode

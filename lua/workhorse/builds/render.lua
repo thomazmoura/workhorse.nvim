@@ -3,6 +3,7 @@ local M = {}
 local builds_api = require("workhorse.api.builds")
 local releases_api = require("workhorse.api.releases")
 local config = require("workhorse.config")
+local ansi = require("workhorse.builds.ansi")
 
 local ns = vim.api.nvim_create_namespace("workhorse_builds")
 local pips_ns = vim.api.nvim_create_namespace("workhorse_builds_pips")
@@ -505,8 +506,12 @@ local log_markers = {
 function M.render_log(raw_lines, view)
   view = view or new_view()
   local strip = config.get().builds.strip_timestamps
+  local ansi_state = ansi.new_state()
   for _, raw in ipairs(raw_lines) do
     local text = strip and raw:gsub("^%d+%-%d+%-%d+T[%d:%.]+Z ", "", 1) or raw
+    -- ANSI color escapes (PowerShell, most CLI tools) become highlights and are not shown
+    local spans
+    text, spans, ansi_state = ansi.parse(text, ansi_state)
     local group
     for _, marker in ipairs(log_markers) do
       if text:find(marker[1]) then
@@ -514,7 +519,10 @@ function M.render_log(raw_lines, view)
         break
       end
     end
-    add_line(view, { { text, group } })
+    local lnum = add_line(view, { { text, group } })
+    for _, span in ipairs(spans) do
+      table.insert(view.hls, { lnum - 1, span[1], span[2], span[3] })
+    end
   end
   return view
 end
