@@ -2,6 +2,16 @@
 
 All notable changes to workhorse.nvim are documented in this file.
 
+## [60a6547] - 2026-12-17
+
+### Added
+- Classic release pipelines (`<leader>wd`, `:Workhorse releases [id]`): their releases listed and opened like builds, with stages, phases, jobs and task logs
+- "Create release" form, "Deploy stage" and "Cancel deployment" actions on the release views
+- Pipeline tab of a release pipeline: artifacts and stages as a tree, with stage triggers and continuous-deployment triggers edited with `<CR>`
+- Settings tab of a release pipeline (name, folder, status, description) and the shared Variables tab
+- Release pipelines appended to the pipeline picker as `[release]`; classic build pipelines tagged `[classic]`
+- `Status: enabled|paused|disabled` line in the Settings tab of build pipelines
+
 ## [bfa36f0] - 2026-12-16
 
 ### Added
